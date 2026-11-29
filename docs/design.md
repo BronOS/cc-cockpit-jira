@@ -257,8 +257,10 @@ The `inbox-feed` provider declares the optional feature `content` (contract: Inb
 the summariser plugin `bronos.fm` calls it). `content(key)` answers `{ rev, parts, images? }` or null.
 
 - **Scope**: only an issue the feed lists (the Done lane and unknown keys are null), only for the `rev` the
-  feed last told: the lean read's `updated`, cut by the same `feed.issueRev`, must equal it, else null
-  and the next poll's `item` brings the new rev.
+  feed last told (`feedSt.sent`, never the view's: a view rebuilt before the feed's next event names a rev
+  Inbox never saw): the lean read's `updated`, cut by the same `feed.issueRev`, must equal it, and no
+  comment read may be newer than that `updated` (the comments page is a second request), else null and
+  the next poll's `item` brings the new rev.
 - **The read** (`client.issue(key, signal, { changelog: false, lastComments: 10 })`): no `expand=changelog`
   and no changelog page; the comments Jira embeds, plus one `/comment` page from `startAt = total - 10`
   when they do not reach the end. At most two requests (plus pictures not in the image cache).
@@ -275,10 +277,16 @@ the summariser plugin `bronos.fm` calls it). `content(key)` answers `{ rev, part
 - **Bounds**: `LIMITS.content` (1 at a time, 30 a minute, queue 0); 20 s for the whole call
   (`io.contentWaitMs` in the suites), the reads aborted at the deadline; null while not configured, while
   the last poll was refused (`auth`) or rate limited (`rate`), and after a 429 on a content read until
-  its Retry-After (else 60 s). None of it touches `S.error`, the poll's schedule or the feed's state.
+  its Retry-After (else 60 s), checked again before each picture download. The deadline and the limiter
+  come before the wait for the stored state (`ready`), which is raced against the deadline, so a stalled
+  start holds one caller at most. When the call answers, its controller is aborted (nothing of it runs on).
+  Pictures are read from the issue window's cache but never written to it. A failure logs one line,
+  `content of <key>: <kind> <status>`, never the error's text (it carries Jira's response body). None of
+  it touches `S.error`, the poll's schedule or the feed's state.
 - **The setting** `shareFullItems` ("Let other plugins read full items", project, default on): off
   leaves `content` out of `features()` and answers null; a change forces a `sync`, the one event after
-  which a reader reads `features()` again.
+  which a reader reads `features()` again. It covers the Inbox feed only: the `jira` service (`issue`,
+  `document`, for a plugin that opens a Jira link, such as bronos.gmail) hands issues out whatever it says.
 
 ## Writing to Jira (0.8.0)
 
