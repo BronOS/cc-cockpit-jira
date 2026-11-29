@@ -260,3 +260,100 @@ test('pictures checked at both ends: a truncated one is dropped alone', async ()
   assert.ok(!isWhole(w.subarray(0, 90)), 'webp shorter than its RIFF size')
   await b.h.stop()
 })
+
+// ---- Verify round 1 ----
+
+test('J1: a failure logs a fixed category and the status, never the API body', async () => {
+  let fail = false
+  const routes = (url) => (fail && /\/issue\/ABC-1\?/.test(url) ? new Response(JSON.stringify({ errorMessages: ['SECRET-BODY from the server'] }), { status: 500 }) : undefined)
+  const b = await polled({ jira: { routes } })
+  fail = true
+  assert.equal(await b.content('ABC-1'), null)
+  const lines = b.ctx.logs.map((l) => l[1])
+  assert.ok(!lines.some((l) => l.includes('SECRET-BODY')), lines.join('\n'))
+  assert.ok(lines.some((l) => /^content of ABC-1: http 500$/.test(l)), lines.join('\n'))
+  await b.h.stop()
+})
+
+test('J2: a comment newer than the issue read (added between the two requests) answers null', async () => {
+  const all = Array.from({ length: 12 }, (_, i) => comment(i + 1))
+  const raw = abc1((f) => (f.comment = { comments: all.slice(0, 2), total: 12 }))
+  const jopts = { issues: { 'ABC-1': raw }, comments: { 'ABC-1': all } }
+  const b = await polled({ jira: jopts })
+  assert.ok(await b.content('ABC-1'), 'the comments are older than updated')
+  jopts.comments['ABC-1'] = [...all.slice(0, 11), { ...comment(12), created: '2026-11-02T11:00:00.000+0000' }]
+  assert.equal(await b.content('ABC-1'), null)
+  await b.h.stop()
+})
+
+test('J3: the call\'s requests are aborted once it answers (nothing of it runs on)', async () => {
+  let sig = null
+  const routes = (url, init) => {
+    if (/\/issue\/ABC-1\?/.test(url)) sig = init.signal
+    return undefined
+  }
+  const b = await polled({ jira: { routes } })
+  sig = null
+  assert.ok(await b.content('ABC-1'))
+  assert.ok(sig, 'the content read was seen')
+  assert.equal(sig.aborted, true)
+  await b.h.stop()
+})
+
+test('J4: after a 429 on one picture, no other picture is downloaded', async () => {
+  const att = (id, created) => ({ id: String(id), filename: `p${id}.png`, mimeType: 'image/png', size: 100, created: `2026-10-${created}T10:00:00.000+0000`, author: person('a', 'A') })
+  const raw = abc1((f) => (f.attachment = [att(1, 10), att(2, 11), att(3, 12), att(4, 13)]))
+  const routes = async (url) => {
+    if (/\/attachment\/content\/4$/.test(url)) return new Response('{}', { status: 429 })
+    if (/\/attachment\/content\/\d$/.test(url)) await new Promise((r) => setTimeout(r, 30))
+    return undefined
+  }
+  const b = await polled({ jira: { issues: { 'ABC-1': raw }, routes, attachments: { 1: wholePicture('png', 100), 2: wholePicture('png', 100), 3: wholePicture('png', 100), 4: wholePicture('png', 100) } } })
+  await b.content('ABC-1')
+  const asked = b.jira.calls.map((c) => c.url).filter((u) => /\/attachment\/content\//.test(u)).map((u) => u.split('/').pop())
+  assert.ok(!asked.includes('1'), `asked ${asked.join(',')}`)
+  await b.h.stop()
+})
+
+test('J5: content reads the image cache but never writes it', async () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const raw = abc1((f) => (f.attachment = [{ id: '7', filename: 'p.png', mimeType: 'image/png', size: 100, created: '2026-10-20T10:00:00.000+0000', author: person('a', 'A') }]))
+  const b = await polled({ jira: { issues: { 'ABC-1': raw }, attachments: { 7: wholePicture('png', 100) } } })
+  const c = await b.content('ABC-1')
+  assert.equal(c.images.length, 1)
+  await new Promise((r) => setTimeout(r, 20))
+  const dir = path.join(b.ctx.dataDir, 'images')
+  assert.deepEqual(fs.existsSync(dir) ? fs.readdirSync(dir) : [], [])
+  await b.h.stop()
+})
+
+test('J6: the rev is the one the feed last told, not one the view holds but Inbox was never told', async () => {
+  const b = await polled()
+  const told = (await itemOf(b, 'ABC-1')).rev
+  // The view moves on (a rebuild) before the feed's next event: content still answers for the told rev.
+  for (const l of b.h.S.view.lanes) for (const r of l.rows) if (r.issue.key === 'ABC-1') r.issue = { ...r.issue, updated: '2026-11-02T11:30:00.000+0000' }
+  const c = await b.content('ABC-1')
+  assert.ok(c, 'answers for the told rev')
+  assert.equal(c.rev, told)
+  await b.h.stop()
+})
+
+test('a stalled start holds no caller past the deadline, and only one takes the slot', async () => {
+  const jira = fakeJira({})
+  const ctx = fakeCtx({ project: CONFIGURED, triage: fakeTriage() })
+  let release
+  const stall = new Promise((r) => (release = r))
+  const get = ctx.storage.get.bind(ctx.storage)
+  ctx.storage.get = async (k) => (k === 'ui' ? stall.then(() => get(k)) : get(k))
+  const h = host._start(ctx, { setInterval: () => 0, clearInterval: () => {}, fetch: jira.fetch, now: () => NOW, setTimeout: () => 0, clearTimeout: () => {}, platform: 'linux', cliWaitMs: 2000, imageWaitMs: 0, overlaySettleMs: 10, contentWaitMs: 50 })
+  const content = (id) => ctx.callService('inbox-feed', 'content', [id])
+  const t0 = Date.now()
+  const timeout = new Promise((r) => setTimeout(() => r('held'), 1000))
+  const got = await Promise.race([Promise.all([content('ABC-1'), content('ABC-1'), content('ABC-1')]), timeout])
+  assert.deepEqual(got, [null, null, null])
+  assert.ok(Date.now() - t0 < 500, `took ${Date.now() - t0} ms`)
+  release()
+  await h.ready
+  await h.stop()
+})

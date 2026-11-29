@@ -1557,6 +1557,12 @@ function start(ctx, io = {}) {
   const contentSt = { notBefore: 0 } // a 429 on a content read: no other read before this
   const shareOn = () => cfg().shareFullItems !== false
 
+  /** `http 500`, `rate 429`, `network`...: the JiraError's kind and status, never its text. */
+  function failureCategory(e) {
+    const kind = e && typeof e.kind === 'string' && /^[a-z]{1,20}$/.test(e.kind) ? e.kind : 'error'
+    return e && Number.isInteger(e.status) ? `${kind} ${e.status}` : kind
+  }
+
   /** A 429 on any read of content (the issue, a picture): no content read before its Retry-After. */
   function rateLimited(e) {
     if (e && e.kind === 'rate') contentSt.notBefore = now() + (Number.isFinite(e.retryAfter) && e.retryAfter > 0 ? e.retryAfter * 1000 : CONTENT_RATE_MS)
@@ -1564,13 +1570,9 @@ function start(ctx, io = {}) {
 
   async function feedContent(id) {
     if (typeof id !== 'string' || !id || id.length > 64) return null
-    await ready
-    if (S.stopped || !shareOn() || !S.settings.ready) return null
-    // Signed out (a refused token) or rate limited at the last poll: the poll's own retry comes first.
-    if (S.error && (S.errorKind === 'auth' || S.errorKind === 'rate')) return null
-    if (now() < contentSt.notBefore) return null
-    const item = feedItemOf(id)
-    if (!item) return null
+    // The deadline and the limiter come first, and the stored state's load is raced against them: a start
+    // that stalls (a slow disk) then holds one caller for at most the deadline, and every other gets busy
+    // at once, instead of any number of callers each waiting on it.
     const ac = new AbortController()
     const waitMs = io.contentWaitMs === undefined ? CONTENT_WAIT_MS : io.contentWaitMs
     const deadline = Date.now() + waitMs
@@ -1581,16 +1583,35 @@ function start(ctx, io = {}) {
         resolve(null)
       }, waitMs)
     })
-    const run = contentLimit.run(() => readContent(id, item.rev, AbortSignal.any([abort.signal, ac.signal]), deadline)).catch((e) => {
+    const signal = AbortSignal.any([abort.signal, ac.signal])
+    const admitted = async () => {
+      await Promise.race([ready, late])
+      if (signal.aborted) return null
+      if (S.stopped || !shareOn() || !S.settings.ready) return null
+      // Signed out (a refused token) or rate limited at the last poll: the poll's own retry comes first.
+      if (S.error && (S.errorKind === 'auth' || S.errorKind === 'rate')) return null
+      if (now() < contentSt.notBefore) return null
+      // The rev is the one Inbox was last told (what it asks about), not the view's: a rebuild between a poll
+      // and its feed event would answer a rev Inbox never saw. The issue must still be listed too.
+      const told = feedSt.sent.get(id)
+      if (!told || !feedItemOf(id)) return null
+      return readContent(id, told.rev, signal, deadline)
+    }
+    const run = contentLimit.run(admitted).catch((e) => {
       const m = e && e.message ? e.message : String(e)
-      // The limiter's busy / too many is the caller's pace, not news; anything else is one line, ids only.
-      if (!/^jira: (too many|busy)/.test(m) && !ac.signal.aborted) ctx.log.info(`content ${id}: ${m}`)
+      // The limiter's busy / too many is the caller's pace, not news. Anything else is one line with a fixed
+      // category and the HTTP status: never the error's message, which carries Jira's response body (text
+      // from outside the plugin). The key is one the feed lists, so it holds no outside text either.
+      if (!/^jira: (too many|busy)/.test(m) && !ac.signal.aborted) ctx.log.info(`content of ${id}: ${failureCategory(e)}`)
       return null
     })
     try {
       return await Promise.race([run, late])
     } finally {
       clearTimeout(timer)
+      // Answered (or given up): whatever of this call still runs (a picture download past the deadline's
+      // margin, the comments page) is stopped, not left to finish for nobody.
+      ac.abort()
     }
   }
 
@@ -1612,6 +1633,11 @@ function start(ctx, io = {}) {
     const me = S.cache && S.cache.me ? S.cache.me.accountId : ''
     // Only for the rev the feed last told: a fresher issue waits for the next poll's item.
     if (feed.issueRev(compact(raw, me, 'full')) !== rev) return null
+    // The comments page is a second request, after the issue's: a comment written or edited between the two
+    // is newer than the `updated` the rev was cut from, so the answer would not be that rev's.
+    const upd = Date.parse(raw.fields && raw.fields.updated)
+    const comments = raw.fields && raw.fields.comment && Array.isArray(raw.fields.comment.comments) ? raw.fields.comment.comments : []
+    if (!Number.isFinite(upd) || comments.some((c) => Date.parse((c && (c.updated || c.created)) || '') > upd)) return null
     const parts = issueParts(raw, me)
     // No words at all (nothing written, only deleted messages) is still an answer, "nothing to read", so the
     // caller makes its line from the title at once; null would mean "not now" and be retried.
@@ -1629,19 +1655,28 @@ function start(ctx, io = {}) {
    * The bytes are copied into their own Uint8Array: a small Buffer can be a view on Node's shared pool,
    * and the registry's structuredClone would hand the whole pool to the caller.
    */
+  function readOnlyCache(c) {
+    return { get: (id) => c.get(id), put: async () => {} }
+  }
+
   async function contentImages(raw, signal, deadline) {
     const { wanted } = selectImages(attachmentsOf(raw), { max: CONTENT_IMAGES })
     if (!wanted.length) return []
     const r = await gatherImages({
       wanted,
-      download: (a, sig) =>
-        client()
+      download: (a, sig) => {
+        // A 429 on an earlier picture of this call (or any content read) holds every later download too.
+        if (now() < contentSt.notBefore) return Promise.reject(new Error('rate limited'))
+        return client()
           .attachment(a.id, { maxBytes: MAX_IMAGE_BYTES, signal: sig || signal, timeoutMs: IMAGE_TIMEOUT_MS })
           .catch((e) => {
             rateLimited(e)
             throw e
-          }),
-      cache: imgCache(),
+          })
+      },
+      // Read only: what another plugin asks for never fills the issue window's cache (its size is the
+      // panel's to spend).
+      cache: readOnlyCache(imgCache()),
       waitMs: Math.max(0, deadline - Date.now() - 1000),
       signal,
       keepBytes: true,
