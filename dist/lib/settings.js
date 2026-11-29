@@ -82,7 +82,7 @@ function readSettings(p) {
   // writes nothing by itself), direct, or off (no writes at all, no Reply in the panel).
   const writes = writeMode(s.writes)
   // "Let other plugins read full items" (the inbox feed's `content`): on unless set to exactly false,
-  // the schema's default (spec review A11).
+  // the schema's default.
   const shareFullItems = typeof s.shareFullItems === 'boolean' ? s.shareFullItems : true
   const cfg = {
     site: site.site || '',

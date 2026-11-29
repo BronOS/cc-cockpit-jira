@@ -264,11 +264,13 @@ the summariser plugin `bronos.fm` calls it). `content(key)` answers `{ rev, part
   when they do not reach the end. At most two requests (plus pictures not in the image cache).
 - **Parts** (`lib/content.js`): the description (from the reporter, at the creation), then the last 10
   comments, oldest first; `self: true` on the signed-in account's own. Each cut at its end (the
-  description 10,000, a comment 4,000), then the oldest after the first dropped whole until 50,000; no
-  words at all is null.
+  description 10,000, a comment 4,000), then the oldest after the first dropped whole until 50,000. No
+  words at all answers `{ rev, parts: [] }` ("nothing to read": the caller uses the title at once); null
+  always means "not now" (the caller retries).
 - **Pictures**: the newest 4 raster attachments within 700 KiB (`selectImages`), from the image cache
   or downloaded until the deadline (`gatherImages` with `keepBytes`), the type the bytes are (sniffed),
-  each copied into its own `Uint8Array` (a Buffer can be a view on Node's shared pool, and the
+  whole (`isWhole`: PNG ends with IEND, JPEG with FF D9, GIF with 3B, WebP's RIFF size is the length
+  minus 8; a truncated one is dropped alone), each copied into its own `Uint8Array` (a Buffer can be a view on Node's shared pool, and the
   registry's `structuredClone` copies the whole `ArrayBuffer`).
 - **Bounds**: `LIMITS.content` (1 at a time, 30 a minute, queue 0); 20 s for the whole call
   (`io.contentWaitMs` in the suites), the reads aborted at the deadline; null while not configured, while

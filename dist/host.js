@@ -27,7 +27,7 @@ const { statusLane } = require('./lib/lanes')
 const svc = require('./lib/service')
 const feed = require('./lib/feed')
 const { headerSpec } = require('./lib/header')
-const { selectImages, gatherImages, imageCache, MAX_IMAGE_BYTES, MAX_IMAGES, MAX_TOTAL_CHARS, WAIT_MS } = require('./lib/images')
+const { selectImages, gatherImages, imageCache, isWhole, MAX_IMAGE_BYTES, MAX_IMAGES, MAX_TOTAL_CHARS, WAIT_MS } = require('./lib/images')
 const wr = require('./lib/write')
 // The Reply tab's own decisions (a classic script the page loads too): the kept move choice.
 const { keepChoice } = require('../panels/replylogic')
@@ -45,9 +45,9 @@ const CLI_WAIT_MS = 25000 // `ccc` gives a handler 30 s
 // closes. The issue window counts as up once this long passed without a rejection.
 const OVERLAY_SETTLE_MS = 500
 const IMAGE_TIMEOUT_MS = 20000 // one attachment download, redirects and body included
-// The inbox feed's content(id): the whole call, reads and pictures, answers within this (design §4).
+// The inbox feed's content(id): the whole call, reads and pictures, answers within this.
 const CONTENT_WAIT_MS = 20000
-const CONTENT_IMAGES = 4 // pictures handed on per item (design §4)
+const CONTENT_IMAGES = 4 // pictures handed on per item
 const CONTENT_RATE_MS = 60000 // after a 429 on a content read with no Retry-After
 // How long a CLI draft waits for the issue's header and moves to be read (the answer comes before ccc's 30 s).
 const DRAFT_WAIT_MS = 20000
@@ -361,7 +361,7 @@ function start(ctx, io = {}) {
     postState()
     // A lane switched off or on, or the account gone: Inbox hears it now, not with the next poll. The share
     // setting changes `features()`, which no event announces: a `sync` tells every reader to read them
-    // again (L2, A11), whatever the state did.
+    // again, whatever the state did.
     if (shareBefore !== after.shareFullItems) forceSync()
     else emitFeed()
     if (S.settings.ready) void pollNow('settings')
@@ -1411,7 +1411,8 @@ function start(ctx, io = {}) {
   // ---- the inbox-feed service (v2; Inbox's contract, lib/feed.js) ----
   //
   // Inbox (and any plugin that collects `inbox-feed`) reads the issues the panel shows. Answers come
-  // from the cache the panel draws from, never from Jira. Jira's seen marks are the plugin's own:
+  // from the cache the panel draws from, never from Jira; the one exception is `content(id)` (below), the
+  // optional full read with its own limits. Jira's seen marks are the plugin's own:
   // markRead / markUnread go through `setRead`, the panel's own path.
 
   const feedSt = { sent: new Map(), key: null, started: false } // what Inbox was last told: id -> item, and the Sync state it carried
@@ -1543,7 +1544,7 @@ function start(ctx, io = {}) {
     }
   }
 
-  // ---- content(id): the item in full for another plugin (design §4; spec review A1-A3, A7, A9-A13, A42-A44) ----
+  // ---- content(id): the item in full for another plugin (docs/design.md, "Full items for other plugins") ----
   //
   // Unlike snapshot(), this reads Jira, with the person's token, for whichever plugin of the window
   // asks (a summariser). So it is bounded on every side: only an issue the feed lists, only for the rev
@@ -1553,8 +1554,13 @@ function start(ctx, io = {}) {
   // the poll's state, its error or the feed's sync (a summary is never worth a notice).
 
   const contentLimit = svc.createLimiter({ ...svc.LIMITS.content, now })
-  const contentSt = { notBefore: 0 } // a 429 on a content read: no other read before this (A2)
+  const contentSt = { notBefore: 0 } // a 429 on a content read: no other read before this
   const shareOn = () => cfg().shareFullItems !== false
+
+  /** A 429 on any read of content (the issue, a picture): no content read before its Retry-After. */
+  function rateLimited(e) {
+    if (e && e.kind === 'rate') contentSt.notBefore = now() + (Number.isFinite(e.retryAfter) && e.retryAfter > 0 ? e.retryAfter * 1000 : CONTENT_RATE_MS)
+  }
 
   async function feedContent(id) {
     if (typeof id !== 'string' || !id || id.length > 64) return null
@@ -1588,7 +1594,7 @@ function start(ctx, io = {}) {
     }
   }
 
-  /** The lean read of one issue for `rev`, or null (another rev now, no words, settings moved meanwhile). */
+  /** The lean read of one issue for `rev`, or null (another rev now, settings moved meanwhile). */
   async function readContent(key, rev, signal, deadline) {
     const conn = connectionKey(cfg())
     const moved = () => S.stopped || !shareOn() || connectionKey(cfg()) !== conn
@@ -1598,16 +1604,17 @@ function start(ctx, io = {}) {
       if (!S.cache.me) S.cache.me = await client().myself(signal)
       raw = await client().issue(key, signal, { changelog: false, lastComments: 10 })
     } catch (e) {
-      if (e && e.kind === 'rate') contentSt.notBefore = now() + (Number.isFinite(e.retryAfter) && e.retryAfter > 0 ? e.retryAfter * 1000 : CONTENT_RATE_MS)
+      rateLimited(e)
       throw e
     }
     // The site, the token or the share setting changed during the read: the answer is the old one's.
     if (moved()) return null
     const me = S.cache && S.cache.me ? S.cache.me.accountId : ''
-    // Only for the rev the feed last told (A1): a fresher issue waits for the next poll's item.
+    // Only for the rev the feed last told: a fresher issue waits for the next poll's item.
     if (feed.issueRev(compact(raw, me, 'full')) !== rev) return null
     const parts = issueParts(raw, me)
-    if (!parts.length) return null
+    // No words at all (nothing written, only deleted messages) is still an answer, "nothing to read", so the
+    // caller makes its line from the title at once; null would mean "not now" and be retried.
     const out = { rev, parts }
     const images = await contentImages(raw, signal, deadline)
     if (moved()) return null
@@ -1616,7 +1623,7 @@ function start(ctx, io = {}) {
   }
 
   /**
-   * The newest picture attachments (A9): at most 4, each at most 700 KiB, the bytes checked to be a png,
+   * The newest picture attachments: at most 4, each at most 700 KiB, the bytes checked to be a png,
    * jpeg, gif or webp (the type sent is the one the bytes are), from the issue window's cache or
    * downloaded until the call's deadline; what is not there by then is left out and the text still goes.
    * The bytes are copied into their own Uint8Array: a small Buffer can be a view on Node's shared pool,
@@ -1627,14 +1634,21 @@ function start(ctx, io = {}) {
     if (!wanted.length) return []
     const r = await gatherImages({
       wanted,
-      download: (a, sig) => client().attachment(a.id, { maxBytes: MAX_IMAGE_BYTES, signal: sig || signal, timeoutMs: IMAGE_TIMEOUT_MS }),
+      download: (a, sig) =>
+        client()
+          .attachment(a.id, { maxBytes: MAX_IMAGE_BYTES, signal: sig || signal, timeoutMs: IMAGE_TIMEOUT_MS })
+          .catch((e) => {
+            rateLimited(e)
+            throw e
+          }),
       cache: imgCache(),
       waitMs: Math.max(0, deadline - Date.now() - 1000),
       signal,
       keepBytes: true,
     })
     return r.assets
-      .filter((a) => a.bytes && a.bytes.length <= MAX_IMAGE_BYTES)
+      // Whole pictures only (checked at both ends): a truncated one is dropped alone.
+      .filter((a) => a.bytes && a.bytes.length <= MAX_IMAGE_BYTES && isWhole(a.bytes))
       .slice(0, CONTENT_IMAGES)
       .map((a) => ({ mime: a.mime, bytes: new Uint8Array(a.bytes), name: cut(oneLine(a.name || 'image'), 200) }))
   }

@@ -1,17 +1,18 @@
 'use strict'
-// The inbox feed's `content(id)` (design §4, spec review A1-A3, A7, A10): an issue as the plain parts
+// The inbox feed's `content(id)` (docs/design.md, "Full items for other plugins"): an issue as the plain parts
 // another plugin reads to summarise it. The pure parts; the host (dist/host.js) does the lean read
 // (client.issue with `changelog: false, lastComments: 10`), the limits and the pictures.
 //
 // - Parts, oldest first: the description (by the reporter, at the creation), then the last 10
 //   comments. No changelog: a status change says nothing the summary needs, and reading it costs pages.
-// - Caps (A3): the description 10,000 characters, a comment 4,000, each cut at its end; then the oldest
+// - Caps: the description 10,000 characters, a comment 4,000, each cut at its end; then the oldest
 //   parts go whole until the total is at most 50,000, except the first one: the description is the
 //   issue's opening and usually holds the ask, so it is the last thing to lose. With these caps a full
 //   issue is 10,000 + 10 x 4,000 = 50,000 at most, so the drop is only the safety net.
-// - `self` (A7): written by the signed-in account, so the reader can tell "waiting for an answer" from
+// - `self`: written by the signed-in account, so the reader can tell "waiting for an answer" from
 //   "asked something".
-// - No text at all (no description, no comments with words): null, and the caller uses the title (A10).
+// - No text at all (no description, no comments with words): no parts, `{ rev, parts: [] }` (the host
+//   answers it, pictures may still come): "nothing to read", so the caller uses the title at once.
 
 const { adfToText } = require('./adf')
 const { cut, oneLine, parseTime } = require('./util')
@@ -56,7 +57,7 @@ function issueParts(raw, me) {
 
 /**
  * At most `total` characters of text: the oldest parts after the first go whole until it fits; when
- * the first and the newest alone are over, the newest is cut at its end (A3).
+ * the first and the newest alone are over, the newest is cut at its end.
  */
 function fitParts(parts, total) {
   const size = (list) => list.reduce((n, p) => n + p.text.length, 0)

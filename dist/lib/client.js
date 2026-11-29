@@ -153,7 +153,7 @@ function createClient(o) {
    * the words), and `lastComments: n` keeps the newest n comments only. Jira embeds the oldest comments
    * with the issue and says the `total`; when that page does not reach the end, one `/comment` page from
    * `startAt = total - n` (oldest first, as everywhere here) has the newest ones, so the lean read is at
-   * most two requests however long the discussion is (spec review A42).
+   * most two requests however long the discussion is.
    *
    * @param {{ changelog?: boolean, lastComments?: number }} [o]
    */

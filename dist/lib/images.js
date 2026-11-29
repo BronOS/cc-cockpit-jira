@@ -79,6 +79,22 @@ function sniff(buf) {
   return null
 }
 
+/**
+ * Whether a picture's bytes are whole, checked at the end as well as the start (the magic number alone
+ * passed a truncated PNG, which a model then described as "a black screen"): PNG ends with its IEND
+ * chunk, JPEG with the EOI marker FF D9, GIF with the trailer 3B, and WebP's RIFF size field is the
+ * length minus 8. Used where bytes are handed to another plugin (the inbox feed's content).
+ */
+function isWhole(buf) {
+  const mime = sniff(buf)
+  if (!mime) return false
+  const n = buf.length
+  if (mime === 'image/png') return n >= 20 && buf.toString('hex', n - 8) === '49454e44ae426082'
+  if (mime === 'image/jpeg') return buf[n - 2] === 0xff && buf[n - 1] === 0xd9
+  if (mime === 'image/gif') return buf[n - 1] === 0x3b
+  return buf.readUInt32LE(4) === n - 8
+}
+
 /** `{ mime, dataUrl }` of the bytes when they are a picture, else null. */
 function toDataUrl(buf) {
   const mime = sniff(buf)
@@ -238,6 +254,7 @@ module.exports = {
   isRaster,
   selectImages,
   sniff,
+  isWhole,
   toDataUrl,
   assetId,
   imageCache,

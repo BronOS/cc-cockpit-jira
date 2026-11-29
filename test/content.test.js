@@ -1,5 +1,5 @@
 'use strict'
-// The inbox feed's content(id) (design §4; spec review A1-A3, A7, A9-A13, A42-A44): the lean read (no
+// The inbox feed's content(id) (docs/design.md, "Full items for other plugins"): the lean read (no
 // changelog, the last 10 comments), the rev rule, the caps and the cut, the reader's own comments, the
 // pictures, every null (unknown id, not configured, signed out, rate limited, a 429, busy, past the
 // deadline, the setting off, no words), and the setting's features() and sync. Made-up issues only.
@@ -7,7 +7,8 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const host = require('../dist/host')
 const { issueParts, fitParts, CAPS } = require('../dist/lib/content')
-const { fakeJira, fakeCtx, fakeTriage, fixture, picture, NOW, CONFIGURED, ME } = require('./fakes')
+const { fakeJira, fakeCtx, fakeTriage, fixture, picture, wholePicture, NOW, CONFIGURED, ME } = require('./fakes')
+const { isWhole } = require('../dist/lib/images')
 
 function boot(opts = {}) {
   const jopts = opts.jira || {}
@@ -99,12 +100,13 @@ test('caps: description 10,000, a comment 4,000, at most 50,000 in all with the 
   assert.equal(long[0].from.length, 120)
 })
 
-test('null: unknown id, a Done issue, not a string, no words', async () => {
+test('null: unknown id, a Done issue, not a string; no words is an answer with no parts, not null', async () => {
   const b = await polled({ project: { ...CONFIGURED, lanes: { done: true } } })
   assert.equal(await b.content('ABC-999'), null)
   assert.equal(await b.content('ABC-3'), null, 'Done is not in the feed')
   assert.equal(await b.content(42), null)
-  assert.equal(await b.content('ABC-2'), null, 'no description, no comments')
+  const item = await itemOf(b, 'ABC-2')
+  assert.deepEqual(await b.content('ABC-2'), { rev: item.rev, parts: [] }, 'no description, no comments: nothing to read, now')
   await b.h.stop()
 })
 
@@ -193,12 +195,13 @@ test('past the deadline: null, and the next call runs', async () => {
 test('pictures: the newest 4 image attachments, each at most 700 KiB, the type the bytes are, copied; a bad one dropped alone', async () => {
   const att = (id, created, o = {}) => ({ id: String(id), filename: `p${id}.png`, mimeType: o.mime || 'image/png', size: o.size === undefined ? 200 : o.size, created: `2026-10-${created}T10:00:00.000+0000`, author: person('a', 'A') })
   const attachments = [att(1, 10), att(2, 11), att(3, 12, { mime: 'image/png' }), att(4, 13), att(5, 14, { size: 800 * 1024 }), att(6, 15, { mime: 'image/svg+xml' }), att(7, 16), att(8, 17)]
-  const bytes = { 1: picture('png', 200), 2: picture('png', 200), 3: picture('jpeg', 200), 4: Buffer.from('not a picture at all, just text'), 5: picture('png', 200), 6: Buffer.from('<svg/>'), 7: picture('gif', 200), 8: picture('webp', 200) }
+  const bytes = { 1: wholePicture('png', 200), 2: picture('png', 200), 3: wholePicture('jpeg', 200), 4: Buffer.from('not a picture at all, just text'), 5: wholePicture('png', 200), 6: Buffer.from('<svg/>'), 7: wholePicture('gif', 200), 8: wholePicture('webp', 200) }
   const raw = abc1((f) => (f.attachment = attachments))
   const b = await polled({ jira: { issues: { 'ABC-1': raw }, attachments: bytes } })
   const c = await b.content('ABC-1')
   assert.ok(c.parts.length, 'the text still comes')
-  // Newest raster and in size: 8, 7, 4 (bad bytes: dropped), 3 (a jpeg sent as png: the bytes win); 5 is too big, 6 is SVG.
+  // Newest raster and in size: 8, 7, 4 (not a picture: dropped), 3 (a jpeg sent as png: the bytes win); 5 is too big, 6
+  // is SVG; 2 and 1 are past the 4 chosen.
   assert.deepEqual(c.images.map((i) => [i.name, i.mime]), [['p8.png', 'image/webp'], ['p7.png', 'image/gif'], ['p3.png', 'image/jpeg']])
   for (const i of c.images) {
     assert.ok(i.bytes instanceof Uint8Array)
@@ -221,5 +224,39 @@ test('the setting: off answers null and leaves features; a change forces a sync,
   await b.ctx.changeSettings({ ...CONFIGURED, shareFullItems: true, pollMinutes: 5 })
   assert.equal(syncs(), s0 + 2)
   assert.deepEqual(await b.features(), ['content'])
+  await b.h.stop()
+})
+
+test('a 429 on a picture: the text still comes, and no content read before Retry-After', async () => {
+  let t = NOW
+  const raw = abc1((f) => (f.attachment = [{ id: '9', filename: 'p.png', mimeType: 'image/png', size: 100, created: '2026-10-20T10:00:00.000+0000', author: person('a', 'A') }]))
+  const routes = (url) => (/\/attachment\/content\/9$/.test(url) ? new Response('{}', { status: 429 }) : undefined)
+  const b = await polled({ jira: { issues: { 'ABC-1': raw }, routes }, now: () => t })
+  const c = await b.content('ABC-1')
+  assert.ok(c.parts.length && !('images' in c))
+  const n = b.jira.calls.length
+  t += 30000
+  assert.equal(await b.content('ABC-1'), null, 'within the 60 s of a 429 without Retry-After')
+  assert.equal(b.jira.calls.length, n)
+  assert.equal(b.h.S.error, null)
+  await b.h.stop()
+})
+
+test('pictures checked at both ends: a truncated one is dropped alone', async () => {
+  const att = (id, created) => ({ id: String(id), filename: `p${id}.png`, mimeType: 'image/png', size: 300, created: `2026-10-${created}T10:00:00.000+0000`, author: person('a', 'A') })
+  const cutOff = (buf) => buf.subarray(0, buf.length - 5)
+  const bytes = { 1: wholePicture('png', 300), 2: cutOff(wholePicture('png', 300)), 3: cutOff(wholePicture('jpeg', 300)), 4: wholePicture('jpeg', 300) }
+  const raw = abc1((f) => (f.attachment = [att(1, 10), att(2, 11), att(3, 12), att(4, 13)]))
+  const b = await polled({ jira: { issues: { 'ABC-1': raw }, attachments: bytes } })
+  const c = await b.content('ABC-1')
+  assert.deepEqual(c.images.map((i) => i.name), ['p4.png', 'p1.png'])
+  assert.ok(c.parts.length)
+  // The check itself, each type at both ends.
+  for (const t of ['png', 'jpeg', 'gif', 'webp']) {
+    assert.ok(isWhole(wholePicture(t, 100)), t)
+    assert.ok(!isWhole(picture(t, 100)), `${t} without its end`)
+  }
+  const w = wholePicture('webp', 100)
+  assert.ok(!isWhole(w.subarray(0, 90)), 'webp shorter than its RIFF size')
   await b.h.stop()
 })

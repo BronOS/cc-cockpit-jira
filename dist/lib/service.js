@@ -19,7 +19,7 @@ const { issueKey } = require('./util')
 const LIMITS = {
   lookup: { concurrency: 2, perMinute: 30, queue: 20, what: 'issue lookups' },
   document: { concurrency: 1, perMinute: 6, queue: 3, what: 'issue documents' },
-  // The inbox feed's `content(id)` (spec review A2, A43): one at a time, 30 a minute, nothing waits. The
+  // The inbox feed's `content(id)`: one at a time, 30 a minute, nothing waits. The
   // caller (the summariser) asks one item at a time and retries a busy answer later, so a queue would
   // only hold calls past their 20 s deadline.
   content: { concurrency: 1, perMinute: 30, queue: 0, what: 'full items' },

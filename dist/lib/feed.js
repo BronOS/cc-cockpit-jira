@@ -4,6 +4,8 @@
 //
 // - Built only from the cached view the panel shows (poll.buildView), never an API call: Inbox
 //   calls `snapshot()` whenever a provider joins and a service call has no rate limit from the app.
+//   The optional `content(id)` (lib/content.js, the host) is the one call that reads Jira, with its own
+//   limits.
 // - The scope is the view itself: the issues of the Backlog, In progress, On hold and Mentioned
 //   lanes (so a hidden lane, `mentionDays` and the caps of the searches already apply). The Done
 //   lane is not in it: a closed or resolved issue is no longer the person's business, so it leaves
@@ -25,7 +27,7 @@ const { newestActivity } = require('./model')
 
 const DESCRIBE = Object.freeze({ label: 'Jira', badge: 'JIRA', color: 'blue', kind: 'issues' })
 // Optional inbox-feed additions (contract v2 `features()`): `content` (the item in full for another
-// plugin, design §4) only while "Let other plugins read full items" is on (D5).
+// plugin) only while "Let other plugins read full items" is on.
 const CONTENT_FEATURES = Object.freeze(['content'])
 const NO_FEATURES = Object.freeze([])
 const MAX_ITEMS = 1000
@@ -82,7 +84,7 @@ function featuresOf(cfg) {
 /**
  * An issue's `rev`: its `updated` string, cut to the contract's 100 (else its newest activity). One
  * function for the item and for `content`, so a fresh read is compared with the item's rev the way
- * the item made it (spec review A1).
+ * the item made it.
  */
 function issueRev(i) {
   const at = Number.isFinite(i.updatedAt) && i.updatedAt > 0 ? i.updatedAt : newestActivity(i)

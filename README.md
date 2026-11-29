@@ -272,7 +272,7 @@ up, a refused token, an error, a recovery) after each poll, mark and settings ch
 **Full items for other plugins.** The feed also has the optional `content(id)` (feature `content`):
 another plugin that reads the feed, such as an on-device summary that writes the row's line, may ask
 for an issue's description, its last 10 comments (oldest first, yours marked) and its newest 4 picture
-attachments (png, jpeg, gif or webp, at most 700 KiB each). The setting **Let other plugins read full
+attachments (png, jpeg, gif or webp, at most 700 KiB each, checked to be whole). The setting **Let other plugins read full
 items** (on by default) controls it. Off, `features()` leaves `content` out and the call answers
 nothing; changing it sends Inbox's readers a `sync` so they notice. Every plugin of a window
 runs in one process, so this is not a security boundary, only your choice. A call reads Jira with your
