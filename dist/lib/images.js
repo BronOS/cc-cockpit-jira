@@ -169,6 +169,8 @@ async function prune(dir, maxFiles, maxBytes) {
  * @param {AbortSignal} [o.signal] the host's stop
  * @param {number} [o.totalChars] all dataUrls together at most this (default and maximum MAX_TOTAL_CHARS;
  *   the `jira` service passes a smaller one when another plugin embeds the issue beside its own pictures)
+ * @param {boolean} [o.keepBytes] each asset also carries `bytes`, the checked Buffer (the inbox feed's
+ *   `content` hands on bytes, not a data URL)
  */
 async function gatherImages(o) {
   const waitMs = o.waitMs === undefined ? WAIT_MS : o.waitMs
@@ -218,7 +220,7 @@ async function gatherImages(o) {
     if (!d || d.dataUrl.length > MAX_DATAURL_CHARS || total + d.dataUrl.length > budget) continue
     total += d.dataUrl.length
     const id = assetId(a.id)
-    assets.push({ id, name: a.name, mime: d.mime, dataUrl: d.dataUrl })
+    assets.push({ id, name: a.name, mime: d.mime, dataUrl: d.dataUrl, ...(o.keepBytes ? { bytes: buf } : {}) })
     byAttachment.set(a.id, id)
   }
   const missing = o.wanted.filter((a) => !got.has(a.id) && !failed.some((f) => f.id === a.id)).length

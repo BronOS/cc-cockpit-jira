@@ -249,6 +249,33 @@ time limit from the app), so this plugin checks and caps its callers itself (`li
 - Not configured: `issue`, `document` and `openIssue` reject with `jira: the Jira plugin is not configured in
   this project (<missing fields>)`.
 
+## Full items for other plugins (inbox-feed `content`)
+
+The `inbox-feed` provider declares the optional feature `content` (contract: Inbox's `docs/design-v2.md`;
+the summariser plugin `bronos.fm` calls it). `content(key)` answers `{ rev, parts, images? }` or null.
+
+- **Scope**: only an issue the feed lists (the Done lane and unknown keys are null), only for the `rev` the
+  feed last told: the lean read's `updated`, cut by the same `feed.issueRev`, must equal it, else null
+  and the next poll's `item` brings the new rev.
+- **The read** (`client.issue(key, signal, { changelog: false, lastComments: 10 })`): no `expand=changelog`
+  and no changelog page; the comments Jira embeds, plus one `/comment` page from `startAt = total - 10`
+  when they do not reach the end. At most two requests (plus pictures not in the image cache).
+- **Parts** (`lib/content.js`): the description (from the reporter, at the creation), then the last 10
+  comments, oldest first; `self: true` on the signed-in account's own. Each cut at its end (the
+  description 10,000, a comment 4,000), then the oldest after the first dropped whole until 50,000; no
+  words at all is null.
+- **Pictures**: the newest 4 raster attachments within 700 KiB (`selectImages`), from the image cache
+  or downloaded until the deadline (`gatherImages` with `keepBytes`), the type the bytes are (sniffed),
+  each copied into its own `Uint8Array` (a Buffer can be a view on Node's shared pool, and the
+  registry's `structuredClone` copies the whole `ArrayBuffer`).
+- **Bounds**: `LIMITS.content` (1 at a time, 30 a minute, queue 0); 20 s for the whole call
+  (`io.contentWaitMs` in the suites), the reads aborted at the deadline; null while not configured, while
+  the last poll was refused (`auth`) or rate limited (`rate`), and after a 429 on a content read until
+  its Retry-After (else 60 s). None of it touches `S.error`, the poll's schedule or the feed's state.
+- **The setting** `shareFullItems` ("Let other plugins read full items", project, default on): off
+  leaves `content` out of `features()` and answers null; a change forces a `sync`, the one event after
+  which a reader reads `features()` again.
+
 ## Writing to Jira (0.8.0)
 
 A comment and a status change on one issue, together or alone. The person writes from the Reply tab of the

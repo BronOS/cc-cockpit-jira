@@ -296,3 +296,13 @@ test('openIssue(key, { reply }) (0.9.0): the issue window, focused when open; Re
   assert.equal(off.ctx.overlays.length, 0)
   await off.h.stop()
 })
+
+test('LIMITS.content: 1 at a time, 30 a minute, nothing waits (a second call while one runs is refused)', async () => {
+  assert.deepEqual(svc.LIMITS.content, { concurrency: 1, perMinute: 30, queue: 0, what: 'full items' })
+  const l = svc.createLimiter({ ...svc.LIMITS.content, now: () => NOW })
+  let release
+  const first = l.run(() => new Promise((r) => (release = r)))
+  await assert.rejects(l.run(async () => 1), /^Error: jira: busy/)
+  release(7)
+  assert.equal(await first, 7)
+})

@@ -81,6 +81,9 @@ function readSettings(p) {
   // What `ccc jira update` does (0.8.0): draft (the default, and what an unknown value reads as: it
   // writes nothing by itself), direct, or off (no writes at all, no Reply in the panel).
   const writes = writeMode(s.writes)
+  // "Let other plugins read full items" (the inbox feed's `content`): on unless set to exactly false,
+  // the schema's default (spec review A11).
+  const shareFullItems = typeof s.shareFullItems === 'boolean' ? s.shareFullItems : true
   const cfg = {
     site: site.site || '',
     email,
@@ -97,6 +100,7 @@ function readSettings(p) {
     markReadOnOpen,
     writes,
     mailSenders,
+    shareFullItems,
   }
   // Ready = enough to talk to Jira. A bad optional value (a project key) is reported but does
   // not stop the plugin; a bad site or email does.

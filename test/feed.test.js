@@ -190,11 +190,11 @@ function boot(opts = {}) {
 const events = (b, name) => b.ctx.emitted.filter((e) => e.service === 'inbox-feed' && (!name || e.event === name))
 const settle = () => new Promise((r) => setTimeout(r, 20))
 
-test('describe with its scope, features (none), and v1 methods are gone', async () => {
+test('describe with its scope, features (content, the share setting on by default), and v1 methods are gone', async () => {
   const { ctx, h } = boot()
   assert.deepEqual(await ctx.callService('inbox-feed', 'describe'), { label: 'Jira', badge: 'JIRA', color: 'blue', kind: 'issues', scope: 'my issues in Backlog, In progress + mentions of the last 7 days' })
-  assert.deepEqual(await ctx.callService('inbox-feed', 'features'), [])
-  assert.deepEqual(Object.keys(ctx.provided['inbox-feed']).sort(), ['act', 'describe', 'features', 'snapshot'])
+  assert.deepEqual(await ctx.callService('inbox-feed', 'features'), ['content'])
+  assert.deepEqual(Object.keys(ctx.provided['inbox-feed']).sort(), ['act', 'content', 'describe', 'features', 'snapshot'])
   await assert.rejects(ctx.callService('inbox-feed', 'items'), /has no method "items"/)
   await assert.rejects(ctx.callService('inbox-feed', 'open', ['ABC-1']), /has no method "open"/)
   await h.stop()

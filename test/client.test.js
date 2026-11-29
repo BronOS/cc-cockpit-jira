@@ -147,3 +147,25 @@ test('attachment: over the byte limit, a redirect to plain http, a bad id, a 404
   })
   await assert.rejects(make(declared).attachment('1', { maxBytes: 1000 }), /over 1000 bytes/)
 })
+
+test('issue(key, signal, { changelog: false }): no expand, no changelog page; comments still paged', async () => {
+  const jira = fakeJira({ noChangelog: true })
+  const raw = await make(jira).issue('ABC-1', undefined, { changelog: false })
+  assert.equal(raw.changelog, undefined)
+  assert.ok(raw.fields.comment.comments.length)
+  assert.ok(!jira.calls.some((c) => c.url.includes('changelog')))
+})
+
+test('issue(key, signal, { lastComments: 2 }): the newest 2 from one /comment page at total - 2', async () => {
+  const mk = (i) => ({ id: String(i), created: `2026-10-0${i}T10:00:00.000+0000`, author: { accountId: 'a', displayName: 'A' }, body: { type: 'doc', version: 1, content: [] } })
+  const all = [1, 2, 3, 4, 5].map(mk)
+  const raw = fixture('issue-ABC-1.json')
+  raw.fields.comment = { comments: all.slice(0, 2), total: 5 }
+  const jira = fakeJira({ noChangelog: true, issues: { 'ABC-1': raw }, comments: { 'ABC-1': all } })
+  const got = await make(jira).issue('ABC-1', undefined, { changelog: false, lastComments: 2 })
+  assert.deepEqual(got.fields.comment.comments.map((c) => c.id), ['4', '5'])
+  assert.equal(got.fields.comment.total, 5)
+  const pages = jira.calls.filter((c) => c.url.includes('/comment'))
+  assert.equal(pages.length, 1)
+  assert.equal(new URL(pages[0].url).searchParams.get('startAt'), '3')
+})

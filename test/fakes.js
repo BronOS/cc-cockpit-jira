@@ -92,6 +92,17 @@ function fakeJira(opts = {}) {
       const t = opts.transitions && (typeof opts.transitions === 'function' ? opts.transitions(w[1]) : opts.transitions[w[1]])
       return json(t || TRANSITIONS)
     }
+    // The inbox feed's lean read (content): `opts.noChangelog` (read on every request, so a test can set it
+    // after the poll, which reads changelogs) refuses any changelog request; GET `.../comment` pages
+    // `opts.comments[key]` by startAt / maxResults, oldest first, as Jira does with orderBy=created.
+    if (opts.noChangelog && ((u.searchParams.get('expand') || '').includes('changelog') || /\/changelog$/.test(rest))) return json({ errorMessages: ['the fake refuses changelog requests'] }, 400)
+    const cl = rest.match(/^\/rest\/api\/3\/issue\/([A-Z0-9_]+-\d+)\/comment$/)
+    if (cl && (init.method || 'GET') === 'GET') {
+      const all = (opts.comments && opts.comments[cl[1]]) || []
+      const start = Number(u.searchParams.get('startAt') || 0)
+      const max = Number(u.searchParams.get('maxResults') || 50)
+      return json({ startAt: start, maxResults: max, total: all.length, comments: all.slice(start, start + max) })
+    }
     const m = rest.match(/^\/rest\/api\/3\/issue\/([A-Z0-9_]+-\d+)$/)
     if (m) {
       if (opts.fail && opts.fail[m[1]]) return json({ errorMessages: ['nope'] }, opts.fail[m[1]])

@@ -22,6 +22,7 @@ const { runCli } = require('./lib/cli')
 const { jsonFile } = require('./lib/store')
 const { hashOf, oneLine, cut, issueKey } = require('./lib/util')
 const { issueDocument, HTML_MAX_BYTES } = require('./lib/document')
+const { issueParts } = require('./lib/content')
 const { statusLane } = require('./lib/lanes')
 const svc = require('./lib/service')
 const feed = require('./lib/feed')
@@ -44,6 +45,10 @@ const CLI_WAIT_MS = 25000 // `ccc` gives a handler 30 s
 // closes. The issue window counts as up once this long passed without a rejection.
 const OVERLAY_SETTLE_MS = 500
 const IMAGE_TIMEOUT_MS = 20000 // one attachment download, redirects and body included
+// The inbox feed's content(id): the whole call, reads and pictures, answers within this (design §4).
+const CONTENT_WAIT_MS = 20000
+const CONTENT_IMAGES = 4 // pictures handed on per item (design §4)
+const CONTENT_RATE_MS = 60000 // after a 429 on a content read with no Retry-After
 // How long a CLI draft waits for the issue's header and moves to be read (the answer comes before ccc's 30 s).
 const DRAFT_WAIT_MS = 20000
 
@@ -325,6 +330,7 @@ function start(ctx, io = {}) {
 
   ctx.onSettingsChange(() => {
     const before = cfg()
+    const shareBefore = before.shareFullItems
     S.settings = readSettings(ctx.settings.project)
     const after = cfg()
     if (before.site !== after.site || before.email !== after.email) {
@@ -353,8 +359,11 @@ function start(ctx, io = {}) {
     rebuild()
     recheckAnnouncements()
     postState()
-    // A lane switched off or on, or the account gone: Inbox hears it now, not with the next poll.
-    emitFeed()
+    // A lane switched off or on, or the account gone: Inbox hears it now, not with the next poll. The share
+    // setting changes `features()`, which no event announces: a `sync` tells every reader to read them
+    // again (L2, A11), whatever the state did.
+    if (shareBefore !== after.shareFullItems) forceSync()
+    else emitFeed()
     if (S.settings.ready) void pollNow('settings')
   })
 
@@ -1471,6 +1480,16 @@ function start(ctx, io = {}) {
     }
   }
 
+  /** A `sync` now, whatever changed (once the first one went out). */
+  function forceSync() {
+    if (S.stopped || !feedSt.started || typeof ctx.services.emit !== 'function') return
+    try {
+      feedEmit('sync', feedSync())
+    } catch (e) {
+      ctx.log.warn('inbox-feed:', e && e.message ? e.message : String(e))
+    }
+  }
+
   void ready.then(() => {
     if (S.stopped || typeof ctx.services.emit !== 'function') return
     feedSt.started = true
@@ -1524,10 +1543,108 @@ function start(ctx, io = {}) {
     }
   }
 
+  // ---- content(id): the item in full for another plugin (design §4; spec review A1-A3, A7, A9-A13, A42-A44) ----
+  //
+  // Unlike snapshot(), this reads Jira, with the person's token, for whichever plugin of the window
+  // asks (a summariser). So it is bounded on every side: only an issue the feed lists, only for the rev
+  // the feed last told, only while "Let other plugins read full items" is on, never while the poll
+  // says signed out or rate limited, 1 at a time and 30 a minute with nothing queued, and 20 s for the
+  // whole call. Every refusal and failure is null: the caller retries later, and nothing here changes
+  // the poll's state, its error or the feed's sync (a summary is never worth a notice).
+
+  const contentLimit = svc.createLimiter({ ...svc.LIMITS.content, now })
+  const contentSt = { notBefore: 0 } // a 429 on a content read: no other read before this (A2)
+  const shareOn = () => cfg().shareFullItems !== false
+
+  async function feedContent(id) {
+    if (typeof id !== 'string' || !id || id.length > 64) return null
+    await ready
+    if (S.stopped || !shareOn() || !S.settings.ready) return null
+    // Signed out (a refused token) or rate limited at the last poll: the poll's own retry comes first.
+    if (S.error && (S.errorKind === 'auth' || S.errorKind === 'rate')) return null
+    if (now() < contentSt.notBefore) return null
+    const item = feedItemOf(id)
+    if (!item) return null
+    const ac = new AbortController()
+    const waitMs = io.contentWaitMs === undefined ? CONTENT_WAIT_MS : io.contentWaitMs
+    const deadline = Date.now() + waitMs
+    let timer
+    const late = new Promise((resolve) => {
+      timer = setTimeout(() => {
+        ac.abort()
+        resolve(null)
+      }, waitMs)
+    })
+    const run = contentLimit.run(() => readContent(id, item.rev, AbortSignal.any([abort.signal, ac.signal]), deadline)).catch((e) => {
+      const m = e && e.message ? e.message : String(e)
+      // The limiter's busy / too many is the caller's pace, not news; anything else is one line, ids only.
+      if (!/^jira: (too many|busy)/.test(m) && !ac.signal.aborted) ctx.log.info(`content ${id}: ${m}`)
+      return null
+    })
+    try {
+      return await Promise.race([run, late])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  /** The lean read of one issue for `rev`, or null (another rev now, no words, settings moved meanwhile). */
+  async function readContent(key, rev, signal, deadline) {
+    const conn = connectionKey(cfg())
+    const moved = () => S.stopped || !shareOn() || connectionKey(cfg()) !== conn
+    let raw
+    try {
+      if (!S.cache) await loadSiteState()
+      if (!S.cache.me) S.cache.me = await client().myself(signal)
+      raw = await client().issue(key, signal, { changelog: false, lastComments: 10 })
+    } catch (e) {
+      if (e && e.kind === 'rate') contentSt.notBefore = now() + (Number.isFinite(e.retryAfter) && e.retryAfter > 0 ? e.retryAfter * 1000 : CONTENT_RATE_MS)
+      throw e
+    }
+    // The site, the token or the share setting changed during the read: the answer is the old one's.
+    if (moved()) return null
+    const me = S.cache && S.cache.me ? S.cache.me.accountId : ''
+    // Only for the rev the feed last told (A1): a fresher issue waits for the next poll's item.
+    if (feed.issueRev(compact(raw, me, 'full')) !== rev) return null
+    const parts = issueParts(raw, me)
+    if (!parts.length) return null
+    const out = { rev, parts }
+    const images = await contentImages(raw, signal, deadline)
+    if (moved()) return null
+    if (images.length) out.images = images
+    return out
+  }
+
+  /**
+   * The newest picture attachments (A9): at most 4, each at most 700 KiB, the bytes checked to be a png,
+   * jpeg, gif or webp (the type sent is the one the bytes are), from the issue window's cache or
+   * downloaded until the call's deadline; what is not there by then is left out and the text still goes.
+   * The bytes are copied into their own Uint8Array: a small Buffer can be a view on Node's shared pool,
+   * and the registry's structuredClone would hand the whole pool to the caller.
+   */
+  async function contentImages(raw, signal, deadline) {
+    const { wanted } = selectImages(attachmentsOf(raw), { max: CONTENT_IMAGES })
+    if (!wanted.length) return []
+    const r = await gatherImages({
+      wanted,
+      download: (a, sig) => client().attachment(a.id, { maxBytes: MAX_IMAGE_BYTES, signal: sig || signal, timeoutMs: IMAGE_TIMEOUT_MS }),
+      cache: imgCache(),
+      waitMs: Math.max(0, deadline - Date.now() - 1000),
+      signal,
+      keepBytes: true,
+    })
+    return r.assets
+      .filter((a) => a.bytes && a.bytes.length <= MAX_IMAGE_BYTES)
+      .slice(0, CONTENT_IMAGES)
+      .map((a) => ({ mime: a.mime, bytes: new Uint8Array(a.bytes), name: cut(oneLine(a.name || 'image'), 200) }))
+  }
+
   if (typeof ctx.services.provide === 'function') {
     ctx.services.provide('inbox-feed', {
       describe: () => ({ ...feed.DESCRIBE, scope: feed.scopeLine(cfg()) }),
-      features: () => [...feed.FEATURES],
+      features: () => [...feed.featuresOf(cfg())],
+      // Answers null when 'content' is not in features() (the setting off), so a stale read is harmless.
+      content: (id) => feedContent(id),
       async snapshot() {
         await ready
         return feedSync()
