@@ -362,3 +362,10 @@ test('a stalled start holds no caller past the deadline, and only one takes the 
   await h.ready
   await h.stop()
 })
+
+test('refusals that need no state spend none of the limiter\'s starts', async () => {
+  const b = await polled()
+  for (let i = 0; i < 40; i++) assert.equal(await b.content('ABC-999'), null)
+  assert.ok(await b.content('ABC-1'), 'the 30 a minute are still there')
+  await b.h.stop()
+})
