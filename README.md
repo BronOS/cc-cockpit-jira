@@ -87,7 +87,7 @@ Settings > This project > Jira, or from a tab: `ccc plugin config bronos.jira <k
 | `triageText` | `full` | `full` or `summary` (see Privacy) |
 | `writes` | `draft` | "What ccc jira update does": `draft` (Claude drafts, I post), `direct` (ccc writes directly) or `off` (read-only: no Reply, the command refused); see "Writing to Jira" |
 | `mailSenders` | `[]` | addresses Jira's notification mails come from, for other plugins (Gmail); empty: `jira@<your site's host>` |
-| `shareFullItems` | on | "Let other plugins read full items": the Inbox feed's `content` (an issue's description, last 10 comments and newest pictures for a plugin such as an on-device summary); see Inbox |
+| `shareFullItems` | on | "Let other plugins read full items": the Inbox feed's `content` (an issue's description, last 10 comments and newest pictures for a plugin such as an on-device summary); see Inbox. Not the `jira` service (issues for a plugin that opens Jira links), which it does not affect |
 
 ```sh
 ccc plugin config bronos.jira site=https://acme.atlassian.net email=me@acme.com

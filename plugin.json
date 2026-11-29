@@ -154,7 +154,7 @@
           "shareFullItems": {
             "type": "boolean",
             "title": "Let other plugins read full items",
-            "description": "On: other plugins of this project that read the Inbox feed (an on-device summary, for example) may ask for an issue's description, its last 10 comments and its newest pictures. Off: they see only what Inbox shows (title and the latest comment's first line).",
+            "description": "On: other plugins of this project that read the Inbox feed (an on-device summary, for example) may ask for an issue's description, its last 10 comments and its newest pictures. Off: they see only what Inbox shows (title and the latest comment's first line). It covers the Inbox feed only: the jira service, which hands an issue to plugins that open Jira links (bronos.gmail), is not affected.",
             "default": true
           }
         }
