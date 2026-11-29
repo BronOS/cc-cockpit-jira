@@ -92,6 +92,17 @@ function fakeJira(opts = {}) {
       const t = opts.transitions && (typeof opts.transitions === 'function' ? opts.transitions(w[1]) : opts.transitions[w[1]])
       return json(t || TRANSITIONS)
     }
+    // The inbox feed's lean read (content): `opts.noChangelog` (read on every request, so a test can set it
+    // after the poll, which reads changelogs) refuses any changelog request; GET `.../comment` pages
+    // `opts.comments[key]` by startAt / maxResults, oldest first, as Jira does with orderBy=created.
+    if (opts.noChangelog && ((u.searchParams.get('expand') || '').includes('changelog') || /\/changelog$/.test(rest))) return json({ errorMessages: ['the fake refuses changelog requests'] }, 400)
+    const cl = rest.match(/^\/rest\/api\/3\/issue\/([A-Z0-9_]+-\d+)\/comment$/)
+    if (cl && (init.method || 'GET') === 'GET') {
+      const all = (opts.comments && opts.comments[cl[1]]) || []
+      const start = Number(u.searchParams.get('startAt') || 0)
+      const max = Number(u.searchParams.get('maxResults') || 50)
+      return json({ startAt: start, maxResults: max, total: all.length, comments: all.slice(start, start + max) })
+    }
     const m = rest.match(/^\/rest\/api\/3\/issue\/([A-Z0-9_]+-\d+)$/)
     if (m) {
       if (opts.fail && opts.fail[m[1]]) return json({ errorMessages: ['nope'] }, opts.fail[m[1]])
@@ -441,4 +452,19 @@ function picture(type = 'png', size = 64) {
   return Buffer.concat([head, Buffer.alloc(Math.max(0, size - head.length), 7)])
 }
 
-module.exports = { fakeJira, fakeCtx, fakeOverlay, kitView, until, fakeTriage, fixture, tmpDir, picture, SITE, GATEWAY, MEDIA, EMAIL, TOKEN, ME, NOW, CONFIGURED, TRANSITIONS, OWNER, WRITER, READER }
+/**
+ * A picture whose bytes are whole at both ends (the inbox feed's content checks the end too): PNG with its
+ * IEND chunk, JPEG with FF D9, GIF with 3B, WebP with its RIFF size. `size` is the total length.
+ */
+function wholePicture(type = 'png', size = 64) {
+  const tail = { png: Buffer.from('0000000049454e44ae426082', 'hex'), jpeg: Buffer.from([0xff, 0xd9]), gif: Buffer.from([0x3b]), webp: Buffer.alloc(0) }[type]
+  if (type === 'webp') {
+    const b = Buffer.concat([Buffer.from('RIFF', 'latin1'), Buffer.alloc(4), Buffer.from('WEBP', 'latin1'), Buffer.alloc(Math.max(0, size - 12), 7)])
+    b.writeUInt32LE(b.length - 8, 4)
+    return b
+  }
+  const head = picture(type, 0)
+  return Buffer.concat([head, Buffer.alloc(Math.max(0, size - head.length - tail.length), 7), tail])
+}
+
+module.exports = { wholePicture, fakeJira, fakeCtx, fakeOverlay, kitView, until, fakeTriage, fixture, tmpDir, picture, SITE, GATEWAY, MEDIA, EMAIL, TOKEN, ME, NOW, CONFIGURED, TRANSITIONS, OWNER, WRITER, READER }

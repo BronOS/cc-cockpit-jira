@@ -4,6 +4,8 @@
 //
 // - Built only from the cached view the panel shows (poll.buildView), never an API call: Inbox
 //   calls `snapshot()` whenever a provider joins and a service call has no rate limit from the app.
+//   The optional `content(id)` (lib/content.js, the host) is the one call that reads Jira, with its own
+//   limits.
 // - The scope is the view itself: the issues of the Backlog, In progress, On hold and Mentioned
 //   lanes (so a hidden lane, `mentionDays` and the caps of the searches already apply). The Done
 //   lane is not in it: a closed or resolved issue is no longer the person's business, so it leaves
@@ -24,7 +26,10 @@ const { cut, oneLine } = require('./util')
 const { newestActivity } = require('./model')
 
 const DESCRIBE = Object.freeze({ label: 'Jira', badge: 'JIRA', color: 'blue', kind: 'issues' })
-const FEATURES = Object.freeze([])
+// Optional inbox-feed additions (contract v2 `features()`): `content` (the item in full for another
+// plugin) only while "Let other plugins read full items" is on.
+const CONTENT_FEATURES = Object.freeze(['content'])
+const NO_FEATURES = Object.freeze([])
 const MAX_ITEMS = 1000
 const MAX_GONE = 500
 const CUTS = { title: 300, preview: 1000, name: 120, label: 40, labels: 20, status: 60, scope: 120, message: 300 }
@@ -71,6 +76,21 @@ function previewOf(issue) {
   return cut(oneLine(text), CUTS.preview)
 }
 
+/** The feature list of the settings (`features()` answers a copy). */
+function featuresOf(cfg) {
+  return cfg && cfg.shareFullItems === false ? NO_FEATURES : CONTENT_FEATURES
+}
+
+/**
+ * An issue's `rev`: its `updated` string, cut to the contract's 100 (else its newest activity). One
+ * function for the item and for `content`, so a fresh read is compared with the item's rev the way
+ * the item made it.
+ */
+function issueRev(i) {
+  const at = Number.isFinite(i.updatedAt) && i.updatedAt > 0 ? i.updatedAt : newestActivity(i)
+  return cut(String(i.updated || at || 1), 100)
+}
+
 /**
  * One row of the view as a FeedItem.
  * @param {{ issue: object, lane: string, unread: boolean }} row poll.buildView's row
@@ -84,7 +104,7 @@ function issueItem(row, o = {}) {
   const mentioned = lane === 'mentioned' || (o.since !== undefined && (i.events || []).some((e) => e && e.mentionsMe && !e.mine && e.at >= o.since))
   const item = {
     id: i.key,
-    rev: cut(String(i.updated || at || 1), 100),
+    rev: issueRev(i),
     title: cut(oneLine(`${i.key} ${i.summary || ''}`), CUTS.title),
     time: Math.max(1, Number(at) || 0),
     read: !row.unread,
@@ -174,4 +194,4 @@ function feedMessage(text) {
   return cut(oneLine(text), CUTS.message)
 }
 
-module.exports = { DESCRIBE, FEATURES, MAX_ITEMS, MAX_GONE, ACTION_LABELS, scopeLine, issueItem, feedItems, diffFeed, goneChunks, feedMessage }
+module.exports = { DESCRIBE, CONTENT_FEATURES, featuresOf, issueRev, MAX_ITEMS, MAX_GONE, ACTION_LABELS, scopeLine, issueItem, feedItems, diffFeed, goneChunks, feedMessage }

@@ -87,6 +87,7 @@ Settings > This project > Jira, or from a tab: `ccc plugin config bronos.jira <k
 | `triageText` | `full` | `full` or `summary` (see Privacy) |
 | `writes` | `draft` | "What ccc jira update does": `draft` (Claude drafts, I post), `direct` (ccc writes directly) or `off` (read-only: no Reply, the command refused); see "Writing to Jira" |
 | `mailSenders` | `[]` | addresses Jira's notification mails come from, for other plugins (Gmail); empty: `jira@<your site's host>` |
+| `shareFullItems` | on | "Let other plugins read full items": the Inbox feed's `content` (an issue's description, last 10 comments and newest pictures for a plugin such as an on-device summary); see Inbox |
 
 ```sh
 ccc plugin config bronos.jira site=https://acme.atlassian.net email=me@acme.com
@@ -266,7 +267,21 @@ read / Mark unread (this plugin's own seen marks). Open marks the item read only
 on; off (the default), the item keeps `read: false` and no event after the open says otherwise.
 
 The plugin tells Inbox what changed (`item`, `gone`, and a `sync` when its state changes: not set
-up, a refused token, an error, a recovery) after each poll, mark and settings change. Needs
+up, a refused token, an error, a recovery) after each poll, mark and settings change.
+
+**Full items for other plugins.** The feed also has the optional `content(id)` (feature `content`):
+another plugin that reads the feed, such as an on-device summary that writes the row's line, may ask
+for an issue's description, its last 10 comments (oldest first, yours marked) and its newest 4 picture
+attachments (png, jpeg, gif or webp, at most 700 KiB each, checked to be whole). The setting **Let other plugins read full
+items** (on by default) controls it. Off, `features()` leaves `content` out and the call answers
+nothing; changing it sends Inbox's readers a `sync` so they notice. Every plugin of a window
+runs in one process, so this is not a security boundary, only your choice. A call reads Jira with your
+token, so it is bounded: only an issue the feed lists and only for the `rev` the feed last told (a
+fresher issue waits for the next poll), one at a time and 30 a minute with no queue, 20 seconds for
+the whole call, and nothing while the poll is signed out or rate limited or after a 429 on such a read
+(until its Retry-After). Texts are capped (the description 10,000 characters, a comment 4,000, 50,000
+in all, the description kept). The changelog is never read for it, and a failure there never touches the
+panel's state or the feed's. Needs
 cc-cockpit 0.10.0 for Inbox 0.2.0 to read it; the toolbar buttons below need an app with `ctx.overlay.buttons`
 (0.10).
 

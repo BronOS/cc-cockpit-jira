@@ -19,6 +19,10 @@ const { issueKey } = require('./util')
 const LIMITS = {
   lookup: { concurrency: 2, perMinute: 30, queue: 20, what: 'issue lookups' },
   document: { concurrency: 1, perMinute: 6, queue: 3, what: 'issue documents' },
+  // The inbox feed's `content(id)`: one at a time, 30 a minute, nothing waits. The
+  // caller (the summariser) asks one item at a time and retries a busy answer later, so a queue would
+  // only hold calls past their 20 s deadline.
+  content: { concurrency: 1, perMinute: 30, queue: 0, what: 'full items' },
 }
 // How old an answer `issue()` may be: the caller's maxAgeMs, clamped. The default is a bit more
 // than the default poll interval (3 min), so a project that polls finds most keys in the poll.

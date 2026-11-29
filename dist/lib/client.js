@@ -147,11 +147,22 @@ function createClient(o) {
   /**
    * One issue in full: fields, all comments (paged past the first page, at most 500) and its
    * changelog (paged, at most 500 histories). Comment and changelog pages go by startAt.
+   *
+   * `o` is the lean read of the inbox feed's `content(id)` (another plugin summarising the issue):
+   * `changelog: false` sends no `expand=changelog` and reads no changelog page (the summary needs only
+   * the words), and `lastComments: n` keeps the newest n comments only. Jira embeds the oldest comments
+   * with the issue and says the `total`; when that page does not reach the end, one `/comment` page from
+   * `startAt = total - n` (oldest first, as everywhere here) has the newest ones, so the lean read is at
+   * most two requests however long the discussion is.
+   *
+   * @param {{ changelog?: boolean, lastComments?: number }} [o]
    */
-  async function issue(key, signal) {
+  async function issue(key, signal, o = {}) {
     const path = `/rest/api/3/issue/${encodeURIComponent(key)}`
-    const raw = await get(path, { fields: ISSUE_FIELDS, expand: 'changelog' }, `issue ${key}`, signal)
+    const withChangelog = o.changelog !== false
+    const raw = await get(path, withChangelog ? { fields: ISSUE_FIELDS, expand: 'changelog' } : { fields: ISSUE_FIELDS }, `issue ${key}`, signal)
     if (!raw || !raw.fields) throw new JiraError(`issue ${key}: Jira sent no fields`, { kind: 'json' })
+    if (o.lastComments) return lastComments(raw, path, key, Math.max(1, Math.floor(o.lastComments)), signal)
     const c = raw.fields.comment || {}
     const comments = Array.isArray(c.comments) ? [...c.comments] : []
     let total = Number.isFinite(c.total) ? c.total : comments.length
@@ -163,6 +174,10 @@ function createClient(o) {
       if (Number.isFinite(page.total)) total = page.total
     }
     raw.fields.comment = { comments: dedupe(comments), total }
+    if (!withChangelog) {
+      delete raw.changelog
+      return raw
+    }
     const ch = raw.changelog || {}
     const histories = Array.isArray(ch.histories) ? [...ch.histories] : []
     const htotal = Number.isFinite(ch.total) ? ch.total : histories.length
@@ -174,6 +189,21 @@ function createClient(o) {
       if (page.isLast === true) break
     }
     raw.changelog = { histories: dedupe(histories), total: htotal }
+    return raw
+  }
+
+  /** The newest `n` comments of an issue read without paging (issue's `lastComments`), oldest first. */
+  async function lastComments(raw, path, key, n, signal) {
+    const c = raw.fields.comment || {}
+    let list = Array.isArray(c.comments) ? c.comments : []
+    const total = Number.isFinite(c.total) ? c.total : list.length
+    if (total > list.length) {
+      const page = (await get(`${path}/comment`, { startAt: String(Math.max(0, total - n)), maxResults: String(n), orderBy: 'created' }, `comments of ${key}`, signal)) || {}
+      // A page Jira sent empty (comments deleted meanwhile): the embedded ones are still the newest known.
+      if (Array.isArray(page.comments) && page.comments.length) list = page.comments
+    }
+    raw.fields.comment = { comments: dedupe(list).slice(-n), total }
+    delete raw.changelog
     return raw
   }
 

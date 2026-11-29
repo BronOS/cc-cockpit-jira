@@ -102,3 +102,14 @@ test('mailSenders: the setting, else jira@<site host>; bad addresses are skipped
   assert.ok(r.problems.some((p) => p.startsWith('mailSenders:')))
   assert.deepEqual(mailSendersOf(readSettings({}).cfg), [])
 })
+
+test('shareFullItems ("Let other plugins read full items"): on unless exactly false, the schema says the same', () => {
+  assert.equal(readSettings({}).cfg.shareFullItems, true)
+  assert.equal(readSettings({ shareFullItems: false }).cfg.shareFullItems, false)
+  assert.equal(readSettings({ shareFullItems: 'no' }).cfg.shareFullItems, true)
+  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'plugin.json'), 'utf8'))
+  const p = manifest.contributes.settings.project.properties.shareFullItems
+  assert.equal(p.type, 'boolean')
+  assert.equal(p.default, readSettings({}).cfg.shareFullItems)
+  assert.equal(p.title, 'Let other plugins read full items')
+})
