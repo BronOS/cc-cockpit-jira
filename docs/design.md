@@ -43,6 +43,8 @@ person's choice; default right) with lanes; CLI `ccc jira`.
 - `markReadOnOpen` (default off): "Mark an issue read when I open it". Off, opening an issue (a
   row, the feed's `act` open) never changes its seen mark or flag, so Inbox's item stays unread;
   on, an open that reached the screen marks it read. Mark read / Mark unread work either way.
+- `shareFullItems` (default on): "Let other plugins read full items", the inbox feed's `content` (section
+  "Full items for other plugins").
 - `onHoldStatuses`: status names counted as On hold (`Waiting`, `Blocked`, ...), case-insensitive.
 - `doneDays` (default 14), `mentionDays` (default 7): how far back Done and Mentioned look.
 - `mentionProjects`: project keys searched for mentions; empty = the projects of the person's
