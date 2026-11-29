@@ -1601,8 +1601,10 @@ function start(ctx, io = {}) {
       const m = e && e.message ? e.message : String(e)
       // The limiter's busy / too many is the caller's pace, not news. Anything else is one line with a fixed
       // category and the HTTP status: never the error's message, which carries Jira's response body (text
-      // from outside the plugin). The key is one the feed lists, so it holds no outside text either.
-      if (!/^jira: (too many|busy)/.test(m) && !ac.signal.aborted) ctx.log.info(`content of ${id}: ${failureCategory(e)}`)
+      // from outside the plugin). The key is named only when it is one the feed told (a Jira key); any other
+      // id is the caller's text and stays out.
+      const which = feedSt.sent.has(id) ? id : 'an issue'
+      if (!/^jira: (too many|busy)/.test(m) && !ac.signal.aborted) ctx.log.info(`content of ${which}: ${failureCategory(e)}`)
       return null
     })
     try {

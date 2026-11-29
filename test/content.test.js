@@ -261,9 +261,8 @@ test('pictures checked at both ends: a truncated one is dropped alone', async ()
   await b.h.stop()
 })
 
-// ---- Verify round 1 ----
 
-test('J1: a failure logs a fixed category and the status, never the API body', async () => {
+test('a failure logs a fixed category and the status, never the API body', async () => {
   let fail = false
   const routes = (url) => (fail && /\/issue\/ABC-1\?/.test(url) ? new Response(JSON.stringify({ errorMessages: ['SECRET-BODY from the server'] }), { status: 500 }) : undefined)
   const b = await polled({ jira: { routes } })
@@ -275,18 +274,24 @@ test('J1: a failure logs a fixed category and the status, never the API body', a
   await b.h.stop()
 })
 
-test('J2: a comment newer than the issue read (added between the two requests) answers null', async () => {
+test('a comment newer than the issue read (added between the two requests) answers null', async () => {
   const all = Array.from({ length: 12 }, (_, i) => comment(i + 1))
   const raw = abc1((f) => (f.comment = { comments: all.slice(0, 2), total: 12 }))
   const jopts = { issues: { 'ABC-1': raw }, comments: { 'ABC-1': all } }
   const b = await polled({ jira: jopts })
   assert.ok(await b.content('ABC-1'), 'the comments are older than updated')
   jopts.comments['ABC-1'] = [...all.slice(0, 11), { ...comment(12), created: '2026-11-02T11:00:00.000+0000' }]
-  assert.equal(await b.content('ABC-1'), null)
+  assert.equal(await b.content('ABC-1'), null, 'a new comment')
+  // An old comment edited after the issue read: its `updated` counts, not its `created`.
+  jopts.comments['ABC-1'] = [...all.slice(0, 11), { ...comment(12), updated: '2026-11-01T09:15:00.001Z' }]
+  assert.equal(await b.content('ABC-1'), null, 'an edited comment')
+  // Stamped the same instant as the issue's updated (Jira bumps the issue with the comment): still answers.
+  jopts.comments['ABC-1'] = [...all.slice(0, 11), { ...comment(12), updated: '2026-11-01T09:15:00.000Z' }]
+  assert.ok(await b.content('ABC-1'), 'the same instant')
   await b.h.stop()
 })
 
-test('J3: the call\'s requests are aborted once it answers (nothing of it runs on)', async () => {
+test('the call\'s requests are aborted once it answers (nothing of it runs on)', async () => {
   let sig = null
   const routes = (url, init) => {
     if (/\/issue\/ABC-1\?/.test(url)) sig = init.signal
@@ -300,7 +305,7 @@ test('J3: the call\'s requests are aborted once it answers (nothing of it runs o
   await b.h.stop()
 })
 
-test('J4: after a 429 on one picture, no other picture is downloaded', async () => {
+test('after a 429 on one picture, no other picture is downloaded', async () => {
   const att = (id, created) => ({ id: String(id), filename: `p${id}.png`, mimeType: 'image/png', size: 100, created: `2026-10-${created}T10:00:00.000+0000`, author: person('a', 'A') })
   const raw = abc1((f) => (f.attachment = [att(1, 10), att(2, 11), att(3, 12), att(4, 13)]))
   const routes = async (url) => {
@@ -315,7 +320,7 @@ test('J4: after a 429 on one picture, no other picture is downloaded', async () 
   await b.h.stop()
 })
 
-test('J5: content reads the image cache but never writes it', async () => {
+test('content reads the image cache but never writes it', async () => {
   const fs = require('node:fs')
   const path = require('node:path')
   const raw = abc1((f) => (f.attachment = [{ id: '7', filename: 'p.png', mimeType: 'image/png', size: 100, created: '2026-10-20T10:00:00.000+0000', author: person('a', 'A') }]))
@@ -328,7 +333,7 @@ test('J5: content reads the image cache but never writes it', async () => {
   await b.h.stop()
 })
 
-test('J6: the rev is the one the feed last told, not one the view holds but Inbox was never told', async () => {
+test('the rev is the one the feed last told, not one the view holds but Inbox was never told', async () => {
   const b = await polled()
   const told = (await itemOf(b, 'ABC-1')).rev
   // The view moves on (a rebuild) before the feed's next event: content still answers for the told rev.
