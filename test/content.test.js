@@ -369,3 +369,14 @@ test('refusals that need no state spend none of the limiter\'s starts', async ()
   assert.ok(await b.content('ABC-1'), 'the 30 a minute are still there')
   await b.h.stop()
 })
+
+test('refusals that need state spend none of the limiter\'s starts once the state is loaded', async () => {
+  const b = await polled()
+  b.h.S.error = 'Jira refused the token'
+  b.h.S.errorKind = 'auth'
+  for (let i = 0; i < 30; i++) assert.equal(await b.content('ABC-1'), null)
+  b.h.S.error = null
+  b.h.S.errorKind = null
+  assert.ok(await b.content('ABC-1'), 'the recovered call reads')
+  await b.h.stop()
+})

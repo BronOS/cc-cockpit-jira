@@ -1557,6 +1557,17 @@ function start(ctx, io = {}) {
   const contentSt = { notBefore: 0 } // a 429 on a content read: no other read before this
   const shareOn = () => cfg().shareFullItems !== false
 
+  let readyDone = false
+  void ready.then(() => (readyDone = true))
+
+  /** The refusals that need the stored state: stopped, not configured, signed out, rate limited, held. */
+  function stateRefused() {
+    if (S.stopped || !shareOn() || !S.settings.ready) return true
+    // Signed out (a refused token) or rate limited at the last poll: the poll's own retry comes first.
+    if (S.error && (S.errorKind === 'auth' || S.errorKind === 'rate')) return true
+    return now() < contentSt.notBefore
+  }
+
   /** `http 500`, `rate 429`, `network`...: the JiraError's kind and status, never its text. */
   function failureCategory(e) {
     const kind = e && typeof e.kind === 'string' && /^[a-z]{1,20}$/.test(e.kind) ? e.kind : 'error'
@@ -1576,6 +1587,10 @@ function start(ctx, io = {}) {
     // against it: a start that stalls (a slow disk) holds one caller for at most the deadline, and every
     // other gets busy at once, instead of any number of callers each waiting on it.
     if (!shareOn() || !feedSt.sent.has(id) || now() < contentSt.notBefore) return null
+    // Once the stored state is loaded (the usual case), the refusals that need it come first too: calls
+    // during a signed-out or rate-limited spell would otherwise use up the minute, and the first call after
+    // the poll recovers would be refused.
+    if (readyDone && stateRefused()) return null
     const ac = new AbortController()
     const waitMs = io.contentWaitMs === undefined ? CONTENT_WAIT_MS : io.contentWaitMs
     const deadline = Date.now() + waitMs
@@ -1589,11 +1604,7 @@ function start(ctx, io = {}) {
     const signal = AbortSignal.any([abort.signal, ac.signal])
     const admitted = async () => {
       await Promise.race([ready, late])
-      if (signal.aborted) return null
-      if (S.stopped || !shareOn() || !S.settings.ready) return null
-      // Signed out (a refused token) or rate limited at the last poll: the poll's own retry comes first.
-      if (S.error && (S.errorKind === 'auth' || S.errorKind === 'rate')) return null
-      if (now() < contentSt.notBefore) return null
+      if (signal.aborted || stateRefused()) return null
       // The rev is the one Inbox was last told (what it asks about), not the view's: a rebuild between a poll
       // and its feed event would answer a rev Inbox never saw. The issue must still be listed too.
       const told = feedSt.sent.get(id)
