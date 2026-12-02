@@ -147,7 +147,7 @@ screen that shows the project, each with its own copy (the drawer tab you last u
 and **Open in Jira ↗** open on the screen you clicked on. Notes are kept by cc-cockpit per issue
 (`jira:<KEY>`), so they are there the next time you open it; the header's **Ask** shows how many there are
 ("Ask · 2 notes"). The drawer is closed when the window opens, and **Ask** opens or closes it on the screen
-you clicked on; Esc closes the whole window. **Ask** answers questions about the issue; an answer is never put
+you clicked on (a guest who may only read has a **Notes** button on the page instead); Esc closes the whole window. **Ask** answers questions about the issue; an answer is never put
 into Reply. On an older app without notes or Ask the window has Reply and the page only.
 
 ### Opened from a mail (0.11.0)

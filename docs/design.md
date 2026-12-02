@@ -145,7 +145,9 @@ errors (auth, network) as a notice.
   `mountGlobalNote`, `mountAsk` and the side tabs as a drawer (0.11.0: closed at open, over the right edge, the
   issue does not reflow; Ask, Reply, Notes, the note for Claude at the foot of Notes; the first tab is the last
   one used, a draft opens the drawer on Reply). The Ask button calls the kit's `page.drawer(from, { toggle: true })`:
-  the clicking view's copies only. A read guest's drawer has Notes alone (read-only). The selection menu is the
+  the clicking view's copies only. A read guest's drawer has Notes alone (read-only), and since the app shows a
+  read view no header buttons, its page draws its own Notes toggle at the top right (owner and write copies have
+  none: the header's Ask is theirs). A redraw (a new state) keeps the drawer open or closed on the same tab. The selection menu is the
   kit's: Ask about this, Note (a box at the selection; the note highlighted), Discuss (the selection becomes a
   note first unless one is there, then core's popover on New session); owner and write copies only. No
   `innerHTML` anywhere.
