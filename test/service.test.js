@@ -393,7 +393,8 @@ test('openIssue with from: an open window of another item is replaced (Reply dra
   await until(() => kitView(m, 'c-owner').phase === 'ready')
   // The same thread again, a newer message: focused, the banner follows; New marks stay as first drawn.
   const html = kitView(m, 'c-owner').state.html
-  assert.deepEqual(await call('openIssue', 'ABC-1', { from: { ...FROM, why: 'Ann Smith moved it', at: FROM.at + 1000 } }), { opened: true, from: true })
+  // Only focused: the answer says so (the caller keeps what it knew about the window it opened before).
+  assert.deepEqual(await call('openIssue', 'ABC-1', { from: { ...FROM, why: 'Ann Smith moved it', at: FROM.at + 1000 } }), { opened: true, from: true, focused: true })
   assert.equal(ctx.overlays.length, 2)
   assert.equal(m.focused, 1)
   await until(() => kitView(m, 'c-owner').state.banner.why === 'Ann Smith moved it')
@@ -403,8 +404,8 @@ test('openIssue with from: an open window of another item is replaced (Reply dra
   assert.equal(ctx.overlays.length, 2)
   assert.equal(m.focused, 2)
   assert.equal(kitView(m, 'c-owner').state.banner.why, 'Ann Smith moved it')
-  // Another thread about the same issue: replaced again.
-  await call('openIssue', 'ABC-1', { from: { ...FROM, id: 'thread-2' } })
+  // Another thread about the same issue: replaced again, a new window (not focused).
+  assert.deepEqual(await call('openIssue', 'ABC-1', { from: { ...FROM, id: 'thread-2' } }), { opened: true, from: true })
   assert.equal(m.closed, true)
   assert.deepEqual(ctx.overlays[2].spec.type.data, { source: 'bronos.gmail', id: 'thread-2' })
   await h.stop()
@@ -475,4 +476,50 @@ test('openIssue with from: every plugin of the caller chain is a source, and a n
 test('fromOption: line and paragraph separators and the Arabic letter mark are refused; only outer spaces are trimmed', () => {
   for (const c of [0x2028, 0x2029, 0x061c]) assert.equal(svc.fromOption({ ...FROM, why: `Ann${String.fromCharCode(c)}commented` }, 'bronos.gmail'), null, c.toString(16))
   assert.equal(svc.fromOption({ ...FROM, why: '  Ann  commented  ' }, 'bronos.gmail').why, 'Ann  commented')
+})
+
+
+test('openIssue focused: only when a window of the same item was open; a closed one opens anew and says nothing', async () => {
+  const { ctx, call, h } = boot()
+  await h.pollNow('test')
+  assert.deepEqual(await call('openIssue', 'ABC-1', { from: FROM }), { opened: true, from: true })
+  assert.deepEqual(await call('openIssue', 'ABC-1', { from: FROM }), { opened: true, from: true, focused: true })
+  // The window closed (Esc): the same item opens a new window, so the caller takes the new open's facts.
+  ctx.overlays[0].close()
+  await new Promise((r) => setTimeout(r, 5))
+  assert.deepEqual(await call('openIssue', 'ABC-1', { from: FROM }), { opened: true, from: true })
+  assert.equal(ctx.overlays.length, 2)
+  // A plain open (no from) says nothing about focus either.
+  assert.deepEqual(await call('openIssue', 'ABC-1'), { opened: true })
+  await h.stop()
+})
+
+
+test('the banner points at the first comment the window shows when the one it would point at was left out (size budget)', async () => {
+  // OPS-5: outside the lanes (no seen mark, nothing New), thirty long comments of Ann's, together past the 2 MB
+  // budget, so the oldest give way. The mail is older than all of them: the mail-time fallback would name the oldest.
+  const raw = fixture('issue-ABC-1.json')
+  raw.key = 'OPS-5'
+  const base = raw.fields.comment.comments[1]
+  const T0 = 1793524500000
+  raw.fields.comment.comments = Array.from({ length: 30 }, (_, i) => ({
+    ...structuredClone(base),
+    id: String(200 + i),
+    created: new Date(T0 + i * 60000).toISOString(),
+    updated: new Date(T0 + i * 60000).toISOString(),
+    body: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: `c${i} ` + 'x'.repeat(100000) }] }] },
+  }))
+  raw.fields.comment.total = 30
+  const { ctx, call, h } = boot({ jira: { issues: { 'OPS-5': raw } } })
+  await h.pollNow('test')
+  await call('openIssue', 'OPS-5', { from: { ...FROM, at: T0 } })
+  const o = ctx.overlays[0]
+  o.connect(OWNER)
+  await until(() => kitView(o, 'c-owner').phase === 'ready')
+  const s = kitView(o, 'c-owner').state
+  const shown = [...s.html.matchAll(/data-part="(comment-\d+)"/g)].map((m) => m[1])
+  assert.ok(shown.length > 0 && shown.length < 30, `some comments left out (${shown.length} shown)`)
+  assert.ok(!shown.includes('comment-200'))
+  assert.deepEqual(s.banner.target, { kind: 'comment', part: shown[0], isNew: false })
+  await h.stop()
 })

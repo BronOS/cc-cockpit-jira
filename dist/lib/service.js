@@ -17,7 +17,9 @@
 //   (`{ source, id, why, at }`, checked by fromOption below). It is taken only from the plugin it names
 //   (`source` equals the caller the app names), and anything wrong in it is ignored: the issue opens as
 //   without it, never an error. `site()` answers `openFrom: true` and openIssue `{ opened: true, from: true }`
-//   when it took `from`, so a caller tells an older Jira (which ignores the key) from this one. Windows opened
+//   when it took `from` (plus `focused: true` when a window of the same item was open and only came to the front:
+//   the caller's item is the one it opened before, with the type data it had then), so a caller tells an older Jira
+//   (which ignores the key) from this one. Windows opened
 //   for another plugin count against this plugin's overlay limits (3 open, 10 started a minute): a refusal
 //   rejects, and the caller (Gmail) opens its own window instead.
 

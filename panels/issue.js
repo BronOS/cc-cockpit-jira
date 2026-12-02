@@ -35,6 +35,7 @@ let reply = null // the Reply tab's parts, while drawn
 let lastReply = null // the host's last form message (drawn again with each state)
 let wanted = null // a tab the host asked to open before the drawer was drawn
 let noteCount = 0 // the notes' count (the Notes tab's label), kept over a redraw
+let chosenTab = null // the drawer tab the person last clicked on this screen (the Ask button opens on it), over a redraw
 
 // A redraw (a new state: the issue read again after a Post, a newer mail's banner) keeps the drawer as the person
 // left it on this screen: open or closed, on the same tab.
@@ -154,10 +155,13 @@ function draw(s) {
     side.hidden = false
     tabs = ccKit.mountSideTabs(side, {
       tabs: list,
-      selected: was ? was.tab : init.tab,
+      // The tab the person chose (else the owner's last used): the kit opens the header's Ask on it. A tab shown by
+      // code (Ask about this, a draft's Reply) is only restored below, never taken as chosen.
+      selected: chosenTab || init.tab,
       drawer: true,
       // Reply's form is read when Reply shows (its issue header and moves), not on every open.
-      onSelect: (id) => {
+      onSelect: (id, byUser) => {
+        if (byUser) chosenTab = id
         if (id === 'reply' && tabs && tabs.isOpen()) ccPanel.post({ type: 'replyOpen' })
       },
       onOpenChange: (open) => {

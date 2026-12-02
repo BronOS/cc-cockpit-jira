@@ -287,7 +287,8 @@ time limit from the app), so this plugin checks and caps its callers itself (`li
   a service handle answers every method name, so `typeof` cannot tell; a Jira plugin before 0.9.0 refuses the call
   with `service "jira" (plugin bronos.jira) has no method "openIssue"`, which the caller takes as absent (Gmail
   and Calendar then open the issue's browse URL). `from` (0.11.0, section "Opened from a mail") -> `{ opened: true,
-  from: true }` when taken. Windows opened for a caller count against this plugin's overlay limits (3 open, 10
+  from: true }` when taken, plus `focused: true` when a window of the same item was open and only focused (Gmail keeps
+  its earlier facts about that open, Inbox's keep, only then). Windows opened for a caller count against this plugin's overlay limits (3 open, 10
   started a minute); a refusal rejects and Gmail opens its own window.
 - Not configured: `issue`, `document` and `openIssue` reject with `jira: the Jira plugin is not configured in
   this project (<missing fields>)`.

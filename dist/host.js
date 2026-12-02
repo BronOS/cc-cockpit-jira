@@ -479,8 +479,10 @@ function start(ctx, io = {}) {
           open.handle.focus()
         } catch {}
         // The same mail thread again (a newer message of it): the banner says what this one was about. A plain
-        // open (our own row) keeps the banner.
+        // open (our own row) keeps the banner. `o.focused` tells openIssue's caller that this window, with the type
+        // it was opened with, is the one on screen (Gmail keeps what it knew about that open, Inbox's keep included).
         if (from) updateFrom(open, from, o.sources)
+        o.focused = true
         if (reply) selectReply(open)
         return open
       }
@@ -1557,8 +1559,11 @@ function start(ctx, io = {}) {
     try {
       // The mail plugin is always one of the sources when its words are shown (callers() may name more).
       const src = from ? [...new Set([...(sources || []), from.source])] : null
-      const win = await showWindow(key, { reply, from, sources: src })
-      return from && win.from ? { opened: true, from: true } : { opened: true }
+      const o = { reply, from, sources: src }
+      const win = await showWindow(key, o)
+      if (!from || !win.from) return { opened: true }
+      // `focused`: an open window of the same item was brought to the front, not a new one opened.
+      return o.focused ? { opened: true, from: true, focused: true } : { opened: true, from: true }
     } catch (e) {
       ctx.log.info(`jira service: openIssue ${key} for ${who}: ${e && e.message ? e.message : e}`)
       throw svc.serviceError(e)
