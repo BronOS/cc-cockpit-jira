@@ -600,3 +600,21 @@ test('R2-2: writes switched off while the client settles its token kind (before 
   await h.stop()
 })
 
+
+
+test('a Reply draft opens the drawer on Reply; the header Ask toggles it on the last tab', () => {
+  const { drawerAction } = require('../panels/bannerlogic')
+  // The host's select (a draft, ccc jira update, or Reply from the panel) opens the drawer on that tab, open or not.
+  assert.deepEqual(drawerAction({ type: 'select', tab: 'reply' }, false), { open: 'reply' })
+  assert.deepEqual(drawerAction({ type: 'select', tab: 'reply' }, true), { open: 'reply' })
+  // The header's Ask: open on the last used tab, or close when open.
+  assert.deepEqual(drawerAction({ type: 'drawer', toggle: true }, false), { open: undefined })
+  assert.deepEqual(drawerAction({ type: 'drawer', toggle: true }, true), { close: true })
+  assert.equal(drawerAction({ type: 'reply' }, false), null)
+  // The page routes both through it, and Reply's form is asked for when the drawer shows Reply.
+  const page = fs.readFileSync(path.join(__dirname, '../panels/issue.js'), 'utf8')
+  assert.match(page, /m\.type === 'select'\) \{[^}]*onDrawer\(m\)/)
+  assert.match(page, /drawer: true,/)
+  assert.match(page, /onOpenChange: \(open\) => \{\s*if \(open && tabs\.selected\(\) === 'reply'\) ccPanel\.post\(\{ type: 'replyOpen' \}\)/)
+  assert.match(fs.readFileSync(path.join(__dirname, '../panels/issue.html'), 'utf8'), /<script src="bannerlogic.js" defer><\/script>\s*<script src="issue.js" defer>/)
+})

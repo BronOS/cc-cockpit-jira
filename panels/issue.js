@@ -1,8 +1,11 @@
 'use strict'
-/* global document, ccPanel, ccKit, replyAction, moveOption, keepChoice, commentLength, replyFields, REPLY_MAX_COMMENT */
-// The issue window (0.9.0, layout A). The host (dist/host.js, through the kit's makePage) sends this copy
-// `cc-kit.init` (its access, the app's word, and its first side tab), then the issue (`cc-kit.state`:
-// { key, summary, url, html, assets, reply }), or loading / failed. Its own messages:
+/* global document, ccPanel, ccKit, replyAction, moveOption, keepChoice, commentLength, replyFields, REPLY_MAX_COMMENT, bannerView, drawerAction */
+// The issue window (0.9.0; 0.11.0: one column with a drawer). The host (dist/host.js, through the kit's makePage)
+// sends this copy `cc-kit.init` (its access, the app's word, and its last used drawer tab), then the issue
+// (`cc-kit.state`: { key, summary, url, html, assets, reply, banner }), or loading / failed, and `cc-kit.drawer`
+// when the header's Ask was pressed on this screen. Ask, Reply and Notes are in the kit's drawer, closed at open;
+// `banner` (a window opened from a mail) says what the mail was about, with See … to the entry it points at.
+// Its own messages:
 //   { type: 'reply', v, own?, comment?, transitionId?, marker, asked, edited, busy, loaded, loadError,
 //     status, tone, transitions, max, note }   the one Reply form of the issue (owner and write copies only)
 //   { type: 'replyNote', kind, text }         a refused click of this copy; nothing was written
@@ -30,7 +33,14 @@ let mounted = []
 let tabs = null
 let reply = null // the Reply tab's parts, while drawn
 let lastReply = null // the host's last form message (drawn again with each state)
-let wanted = null // a tab the host asked for before the tabs were drawn
+let wanted = null // a tab the host asked to open before the drawer was drawn
+let noteCount = 0 // the notes' count (the Notes tab's label), kept over a redraw
+
+// A redraw (a new state: the issue read again after a Post, a newer mail's banner) keeps the drawer as the person
+// left it on this screen: open or closed, on the same tab.
+function drawerState() {
+  return tabs ? { open: tabs.isOpen(), tab: tabs.selected() } : null
+}
 
 function reset() {
   for (const m of mounted) m.destroy()
@@ -60,22 +70,60 @@ ccKit.connect({
   message(m) {
     onHost(m)
   },
+  // The header's Ask (the host's page.drawer): this screen's click only.
+  drawer(d) {
+    onDrawer({ type: 'drawer', tab: d && d.tab, toggle: d && d.toggle === true })
+  },
 })
 
+function onDrawer(m) {
+  const a = drawerAction(m, Boolean(tabs && tabs.isOpen()))
+  if (!a) return
+  if (!tabs) {
+    if (a.open !== undefined) wanted = a.open
+    return
+  }
+  if (a.close) tabs.close()
+  else tabs.open(a.open)
+}
+
+/** The mail banner above the issue, or null; its See … link only when the part it names is in the document. */
+function drawBanner(b, box) {
+  const v = bannerView(b, Date.now())
+  if (!v) return null
+  const n = el('div', { class: 'mail-banner', role: 'note' }, el('strong', {}, 'The mail was about: '), v.why)
+  if (v.age) n.append(` · ${v.age}`)
+  const target = v.link ? box.querySelector(`[data-part="${v.link.part}"]`) : null
+  if (target) {
+    const link = el('button', { type: 'button', class: 'link' }, v.link.label)
+    link.addEventListener('click', () => {
+      for (const o of box.querySelectorAll('.see-target')) o.classList.remove('see-target')
+      target.classList.add('see-target')
+      target.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    })
+    n.append(' · ', link)
+  }
+  return n
+}
+
 function draw(s) {
+  const was = drawerState()
   reset()
   if (!s || typeof s !== 'object') return
   const assets = {}
   for (const a of Array.isArray(s.assets) ? s.assets : []) if (a && typeof a.id === 'string') assets[a.id] = a.dataUrl
-  const doc = ccKit.renderDocument(main, { html: typeof s.html === 'string' ? s.html : '' }, { assets })
+  const tools = el('div', { class: 'page-tools' })
+  const box = el('div', { class: 'doc' })
+  main.append(tools, box)
+  const doc = ccKit.renderDocument(box, { html: typeof s.html === 'string' ? s.html : '' }, { assets })
   mounted.push(doc)
-  // Notes (D6: at the end of the issue): core's, on an app that has them; a read guest sees them read-only.
+  const banner = drawBanner(s.banner, box)
+  if (banner) main.insertBefore(banner, box)
   const canWrite = init.access === 'owner' || init.access === 'write'
-  const global = ccKit.mountGlobalNote(main, { canWrite })
-  const notes = ccKit.mountNotes(main, { canWrite, rendered: doc })
-  mounted.push(global, notes)
 
-  // The side column: Ask (owner and write guests, an app with core's Ask) and Reply (the host's `reply` flag).
+  // The drawer: Ask (owner and write guests, an app with core's Ask), Reply (the host's `reply` flag) and Notes
+  // (core's, on an app that has them; a read guest's are read-only, the note for Claude at their foot). The notes
+  // are highlighted in the issue.
   const list = []
   let ask = null
   if (canWrite) {
@@ -89,35 +137,49 @@ function draw(s) {
     reply = buildReply(pane, s)
     list.push({ id: 'reply', label: 'Reply', panel: pane })
   }
+  const notesPane = el('div')
+  const notesLabel = () => (noteCount ? `Notes · ${noteCount}` : 'Notes')
+  const notes = ccKit.mountNotes(notesPane, {
+    canWrite,
+    rendered: doc,
+    onCount: (n) => {
+      noteCount = n
+      if (tabs) tabs.setLabel('notes', notesLabel())
+    },
+  })
+  const global = ccKit.mountGlobalNote(notesPane, { canWrite })
+  mounted.push(notes, global)
+  if (notes.el) list.push({ id: 'notes', label: notesLabel(), panel: notesPane })
   if (list.length) {
     side.hidden = false
-    const first = wanted || init.tab
-    wanted = null
     tabs = ccKit.mountSideTabs(side, {
       tabs: list,
-      selected: first,
+      selected: was ? was.tab : init.tab,
+      drawer: true,
+      // Reply's form is read when Reply shows (its issue header and moves), not on every open.
       onSelect: (id) => {
-        if (id === 'reply') ccPanel.post({ type: 'replyOpen' })
+        if (id === 'reply' && tabs && tabs.isOpen()) ccPanel.post({ type: 'replyOpen' })
+      },
+      onOpenChange: (open) => {
+        if (open && tabs.selected() === 'reply') ccPanel.post({ type: 'replyOpen' })
       },
     })
     mounted.push(tabs)
+    if (wanted) tabs.open(wanted)
+    else if (was && was.open) tabs.open(was.tab)
+    wanted = null
+    // A read copy has no header buttons (the app shows them to the views that may write): its own Notes toggle.
+    if (!canWrite && notes.el) {
+      const t = el('button', { type: 'button', class: 'notes-toggle' }, 'Notes')
+      t.addEventListener('click', () => (tabs.isOpen() ? tabs.close() : tabs.open('notes')))
+      tools.append(t)
+    }
   }
   if (reply && lastReply) drawReply(lastReply)
 
-  const actions = []
-  if (canWrite && notes.el) actions.push({ id: 'note', label: 'Note', run: (sel) => notes.compose(sel) })
-  if (ask && ask.el) {
-    actions.push({
-      id: 'ask',
-      label: 'Ask about this',
-      run: (sel) => {
-        if (tabs) tabs.select('ask')
-        ask.setQuote(sel.text)
-        ask.focus()
-      },
-    })
-  }
-  if (actions.length) mounted.push(ccKit.mountSelectionMenu(doc, { actions }))
+  // The kit's selection menu: Ask about this, Note (the box at the selection), Discuss (the selection noted first);
+  // only for a copy that may write.
+  mounted.push(ccKit.mountSelectionMenu(doc, { canWrite, ask, drawer: tabs, notes }))
 }
 
 function onHost(m) {
@@ -127,10 +189,10 @@ function onHost(m) {
     if (reply) drawReply(m)
   } else if (m.type === 'replyNote' && reply) {
     line(reply.message, typeof m.text === 'string' ? m.text : '', 'error')
-  } else if (m.type === 'select' && typeof m.tab === 'string') {
-    // The tabs' onSelect tells the host when Reply shows (replyOpen).
-    if (tabs && tabs.selected() !== m.tab) tabs.select(m.tab)
-    else if (!tabs) wanted = m.tab
+  } else if (m.type === 'select') {
+    // A draft (ccc jira update) or a Reply click elsewhere: the drawer opens on that tab (onOpenChange and
+    // onSelect tell the host when Reply shows).
+    onDrawer(m)
   }
 }
 

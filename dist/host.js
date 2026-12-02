@@ -580,8 +580,8 @@ function start(ctx, io = {}) {
     const page = makePage(handle, {
       ctx,
       project: (state, from) => ({ ...state, reply: mayReply(from) }),
-      // Ask first (D7), then the owner's last used; a read guest has neither tab (the page shows no column).
-      tabs: { ids: ['ask', 'reply'], first: 'ask' },
+      // The drawer's tabs (0.11.0 adds Notes): Ask first, then the owner's last used; a read guest has Notes alone.
+      tabs: { ids: ['ask', 'reply', 'notes'], first: 'ask' },
       guestError: 'This issue could not be loaded.',
     })
     // `mark`: the seen mark the window was first drawn with (fixed then: a later read, after a Post, keeps the same

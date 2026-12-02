@@ -178,3 +178,24 @@ test('seeTarget: the first New entry (a change points at the header card, a comm
   assert.equal(commentPart('1'.repeat(40)), null)
   assert.equal(commentPart('100'), 'comment-100')
 })
+
+
+// ---- the mail banner in the page (panels/bannerlogic.js) ----
+const { ageText, bannerView, drawerAction } = require('../panels/bannerlogic')
+
+test('banner: what the page draws from state.banner; a bad target has no link, a missing banner draws nothing', () => {
+  const now = Date.parse('2026-12-02T12:00:00Z')
+  assert.deepEqual(bannerView({ why: 'Ann Smith commented', at: now - 2 * 3600000, target: { kind: 'comment', part: 'comment-101', isNew: true } }, now), {
+    why: 'Ann Smith commented',
+    age: '2 h ago',
+    link: { label: 'See the comment ↓', part: 'comment-101' },
+  })
+  assert.deepEqual(bannerView({ why: 'Ann moved it', at: now, target: { kind: 'change', part: 'issue-head', isNew: true } }, now).link, { label: 'See the change ↓', part: 'issue-head' })
+  assert.equal(bannerView({ why: 'x', at: now, target: null }, now).link, null)
+  // A part name that is not one never reaches a selector.
+  for (const part of ['"]', 'Comment-1', 'a b', '', 'x'.repeat(41)]) assert.equal(bannerView({ why: 'x', at: now, target: { kind: 'comment', part } }, now).link, null, part)
+  for (const b of [null, undefined, {}, { why: '' }, { why: 3 }, 'x']) assert.equal(bannerView(b, now), null)
+  assert.deepEqual([0, 59, 60, 3599, 3600, 86399, 86400, 172800, 7 * 86400].map((s) => ageText(now - s * 1000, now)), ['just now', 'just now', '1 min ago', '59 min ago', '1 h ago', '23 h ago', '1 day ago', '2 days ago', '2026-11-25'])
+  assert.equal(ageText(now + 5000, now), 'just now', 'a mail time a little ahead of this clock')
+  assert.equal(ageText(undefined, now), '')
+})
