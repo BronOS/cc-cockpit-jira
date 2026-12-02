@@ -307,8 +307,9 @@ cc-cockpit 0.10.0 for Inbox 0.2.0 to read it; the toolbar buttons below need an 
 **Issue windows.** An issue's window has the overlay type `inbox-item { source: "bronos.jira", id }`.
 Inbox's Open answers once the window is on screen, before the issue is read; a read that fails then is
 the window's error page. On an app that has `ctx.overlay.buttons`, the window of an issue still in the
-lanes gets Mark read / Mark unread in its toolbar (the same code as the feed's `act`; a failure shows in
-the panel's notice), and Discuss with Claude sends the issue as text. Only a window this plugin opened
+lanes gets Mark read / Mark unread in its header, as icons (✓ and ◉, the label as the tooltip; the same code as
+the feed's `act`; a failure shows in the panel's notice). Mark read closes the window once it worked (0.11.0),
+unless Inbox's "Close the item after Mark read or Done" is off; Mark unread never closes it. Discuss with Claude sends the issue as text. Only a window this plugin opened
 gets them (the app's `opener`, not the overlay's data): another plugin opening an overlay that names one
 of our issues gets none.
 

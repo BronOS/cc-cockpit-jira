@@ -138,7 +138,10 @@ errors (auth, network) as a notice.
   issue is read: `notes: { key: 'jira:<KEY>' }` (core keeps the notes, D14 keeps Ask sessions), type
   `inbox-item { source: 'bronos.jira', id }`, header buttons `ask` "Ask" (no slot; "Ask · N notes" from
   `ctx.notes(key)`'s count, kept by `onChange` and `setButtons`) and `open-jira` (core icon `open-external`,
-  `slot: 'icon'`; an older app ignores `slot`). Drawn with the vendored
+  `slot: 'icon'`; an older app ignores `slot`). Its own item buttons (Mark read / unread, `overlayButtons`) are icons
+  too (core `check`, `icons/mark-unread.svg` as Gmail's); Mark read answers `{ close: true }` after it worked unless
+  the type data has `closeOnAction: false` (Inbox's open passes `{ closeOnAction: false }` to `act`, a literal false
+  only); Mark unread never closes. Drawn with the vendored
   kit (`vendor/cc-kit`, D9): the host's `makePage` sends each copy its own projection of one state
   (`{ key, summary, url, html, assets, reply }`, `reply` true only for a copy that may reply), chunked
   under the page message cap; the page's `ccKit.connect` draws the document, `mountNotes`,

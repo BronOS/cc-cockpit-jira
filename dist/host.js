@@ -485,7 +485,7 @@ function start(ctx, io = {}) {
         return open
       }
     }
-    const win = startWindow(key, from, o.sources)
+    const win = startWindow(key, from, o.sources, o.keep === true)
     if (reply) selectReply(win)
     const refused = await overlayRefusal(win.handle)
     if (refused) {
@@ -552,7 +552,7 @@ function start(ctx, io = {}) {
   }
 
   /** The overlay and its page helper; throws when the app refused `start` itself or is too old for copies. */
-  function startWindow(key, from = null, sources = null) {
+  function startWindow(key, from = null, sources = null, keep = false) {
     const row = rowOf(key)
     const summary = row ? row.issue.summary : ''
     // The overlay API cannot retitle an open overlay: with no cached summary the title is the bare key.
@@ -563,7 +563,7 @@ function start(ctx, io = {}) {
       size: 'large',
       // Opened from a mail: the mail plugin's item (its Mark read and Inbox's Done act on the mail); our own item
       // buttons do not show on it (ownItem: the item is not ours).
-      type: from ? { name: 'inbox-item', data: { source: from.source, id: from.id } } : overlayType(key),
+      type: from ? { name: 'inbox-item', data: { source: from.source, id: from.id } } : overlayType(key, keep),
       // Core's notes and Ask (app 0.28.0); an older app ignores the key and the page goes without them.
       notes: { key: `jira:${key}` },
       buttons: windowButtons(0),
@@ -880,9 +880,13 @@ function start(ctx, io = {}) {
   }
 
 
-  /** The `inbox-item` type of an issue overlay (Inbox's and the buttons' key). */
-  function overlayType(key) {
-    return { name: 'inbox-item', data: { source: ctx.pluginId, id: key } }
+  /**
+   * The `inbox-item` type of an issue overlay (Inbox's and the buttons' key). `keep`: Inbox opened it with its
+   * "Close the item after Mark read or Done" off, so Mark read leaves the window open (`closeOnAction: false`, as
+   * Gmail's mail window carries it).
+   */
+  function overlayType(key, keep = false) {
+    return { name: 'inbox-item', data: { source: ctx.pluginId, id: key, ...(keep ? { closeOnAction: false } : {}) } }
   }
   /**
    * The feed item an `inbox-item` overlay of ours names, or null (the data came from the opener: check it).
@@ -919,8 +923,23 @@ function start(ctx, io = {}) {
         throw new Error(r.message)
       }
     }
-    return item.actions.filter((a) => a.id !== 'open').map((a) => ({ id: a.id, label: a.label, run: () => run(a.id) }))
+    // Mark read closes the window once it worked (the person is done with it), unless Inbox asked to keep it; Mark
+    // unread never closes (a reminder for later, read now). Both are header icons, the label their tooltip.
+    const close = !(info.type.data && info.type.data.closeOnAction === false)
+    return item.actions
+      .filter((a) => a.id !== 'open')
+      .map((a) => ({
+        id: a.id,
+        label: a.label,
+        ...(ITEM_ICONS[a.id] ? { icon: ITEM_ICONS[a.id], slot: 'icon' } : {}),
+        run: async () => {
+          await run(a.id)
+          return close && a.id === 'markRead' ? { close: true } : undefined
+        },
+      }))
   }
+  // The same icons as Gmail's item buttons: core's `check`, and a plugin .svg (core has no mark-unread icon).
+  const ITEM_ICONS = { markRead: 'check', markUnread: 'icons/mark-unread.svg' }
 
   if (ctx.overlay && typeof ctx.overlay.buttons === 'function') {
     // Dropped by the app when the plugin stops.
@@ -1675,7 +1694,11 @@ function start(ctx, io = {}) {
     })
   }
 
-  async function feedAct(id, action) {
+  /**
+   * `opts` (Inbox 0.2.7+, with `open` only): `{ closeOnAction }`, Inbox's "Close the item after Mark read or
+   * Done". From another plugin, so only a literal `false` counts (the window's Mark read keeps it open).
+   */
+  async function feedAct(id, action, opts) {
     await ready
     const refuse = (message) => ({ ok: false, message: feed.feedMessage(message) })
     if (typeof id !== 'string' || typeof action !== 'string') return refuse('jira: act takes an item id and an action id')
@@ -1685,7 +1708,8 @@ function start(ctx, io = {}) {
     if (!item) return refuse(`jira: ${cut(oneLine(id), 60)} is not in the lanes`)
     if (!item.actions.some((a) => a.id === action)) return refuse(`jira: ${id} has no action "${action.slice(0, 40)}"`)
     try {
-      if (action === 'open') await openStarted((started) => openIssue(id, started))
+      const keep = opts !== null && typeof opts === 'object' && opts.closeOnAction === false
+      if (action === 'open') await openStarted((started) => openIssue(id, started, { keep }))
       else await setRead(id, action === 'markRead')
       return { ok: true }
     } catch (e) {
@@ -1863,7 +1887,7 @@ function start(ctx, io = {}) {
         await ready
         return feedSync()
       },
-      act: (id, action) => feedAct(id, action),
+      act: (id, action, opts) => feedAct(id, action, opts),
     })
   }
 
