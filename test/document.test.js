@@ -1,7 +1,7 @@
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { issueDetails, issueDocument, attachmentUrl, fmtSize, HTML_MAX_BYTES, statusTone, priorityTone } = require('../dist/lib/document')
+const { seeTarget, commentPart, HEAD_PART, MAIL_SLACK_MS, issueDetails, issueDocument, attachmentUrl, fmtSize, HTML_MAX_BYTES, statusTone, priorityTone } = require('../dist/lib/document')
 const { compact } = require('../dist/lib/model')
 const { fixture, ME, SITE } = require('./fakes')
 
@@ -21,7 +21,7 @@ function withAttachments() {
 test('the header card: key and summary as h1, then status, priority and assignee as facts, then the rest', () => {
   const raw = fixture('issue-ABC-1.json')
   const { html } = issueDocument({ issue: compact(raw, ME, 'full'), raw, site: SITE })
-  assert.match(html, /^<div class="card"><h1>ABC-1: Checkout fails for EU cards<\/h1>\n<dl class="facts"><dt>Status<\/dt><dd><span class="lozenge lozenge-info">In Progress<\/span><\/dd><dt>Priority<\/dt><dd><span class="lozenge lozenge-warning">High<\/span><\/dd><dt>Assignee<\/dt><dd><span class="person">Oleg Example<\/span><\/dd><\/dl>\n<div class="meta">Bug · Reporter: Ann Smith · Created \d{4}-\d\d-\d\d \d\d:\d\d · Updated /)
+  assert.match(html, /^<div class="card" data-part="issue-head"><h1>ABC-1: Checkout fails for EU cards<\/h1>\n<dl class="facts"><dt>Status<\/dt><dd><span class="lozenge lozenge-info">In Progress<\/span><\/dd><dt>Priority<\/dt><dd><span class="lozenge lozenge-warning">High<\/span><\/dd><dt>Assignee<\/dt><dd><span class="person">Oleg Example<\/span><\/dd><\/dl>\n<div class="meta">Bug · Reporter: Ann Smith · Created \d{4}-\d\d-\d\d \d\d:\d\d · Updated /)
   assert.match(html, /<h2>Description<\/h2>\n<p>Customers with EU cards get <code>PAYMENT_DECLINED<\/code> at checkout.<\/p>/)
   assert.match(html, /<pre><code>\{&quot;code&quot;: 402\}<\/code><\/pre>/)
 })
@@ -31,7 +31,7 @@ test('comments oldest first as cards; the ones after the seen mark by others are
   const issue = compact(raw, ME, 'full')
   const { html } = issueDocument({ issue, raw, site: SITE, mark: Date.parse('2026-10-31T12:00:00Z'), lane: 'inProgress' })
   assert.match(html, /<h2>Comments \(2\)<\/h2>/)
-  const cards = [...html.matchAll(/<div class="card( new)?"><div class="card-header"><strong>([^<]+)<\/strong>/g)].map((m) => [m[2], Boolean(m[1])])
+  const cards = [...html.matchAll(/<div class="card( new)?" data-part="comment-\d+"><div class="card-header"><strong>([^<]+)<\/strong>/g)].map((m) => [m[2], Boolean(m[1])])
   assert.deepEqual(cards, [['Oleg Example', false], ['Ann Smith', true]])
   assert.match(html, /<span class="lozenge">new<\/span>/)
   // Without a mark everything of others is new; with a mark after it nothing is.
@@ -151,4 +151,30 @@ test('the details column: toned facts first, then each attribute the issue has, 
   const { aside, html: body } = issueDocument({ issue, raw: extra, site: SITE, aside: true })
   assert.equal(aside, issueDetails(issue, extra, undefined, SITE))
   assert.doesNotMatch(body, /class="facts"/)
+})
+
+
+test('seeTarget: the first New entry (a change points at the header card, a comment at its card); else the mail\'s comment', () => {
+  const raw = fixture('issue-ABC-1.json')
+  const issue = compact(raw, ME, 'full')
+  const H501 = 1793430000000 // Ann's status change
+  const C101 = 1793524500000 // Ann's comment
+  // A mark before Ann's change: the change is the first New entry (changes are not cards: the header card).
+  assert.deepEqual(seeTarget(issue, { mark: H501 - 1, lane: 'inProgress', fromAt: C101 }), { kind: 'change', part: HEAD_PART, isNew: true })
+  // Between the change and the comment: the comment, New.
+  assert.deepEqual(seeTarget(issue, { mark: H501, lane: 'inProgress', fromAt: C101 }), { kind: 'comment', part: 'comment-101', isNew: true })
+  // Seen it all: the first comment from two minutes before the mail on, not New.
+  assert.deepEqual(seeTarget(issue, { mark: C101, lane: 'inProgress', fromAt: C101 + MAIL_SLACK_MS }), { kind: 'comment', part: 'comment-101', isNew: false })
+  assert.equal(seeTarget(issue, { mark: C101, lane: 'inProgress', fromAt: C101 + MAIL_SLACK_MS + 1 }), null)
+  // No mark in a mail's window (Infinity: nothing New) behaves the same; the document marks nothing New either.
+  assert.deepEqual(seeTarget(issue, { mark: Infinity, fromAt: C101 - 5000 }), { kind: 'comment', part: 'comment-101', isNew: false })
+  assert.ok(!issueDocument({ issue, raw, site: SITE, mark: Infinity }).html.includes('card new'))
+  // Both targets exist in the document the page scrolls.
+  const { html } = issueDocument({ issue, raw, site: SITE, mark: H501, fold: true })
+  assert.match(html, /<div class="card new" data-part="comment-101">/)
+  assert.match(html, /^<div class="card" data-part="issue-head">/)
+  // A comment id that would not make a valid part name gets none (no target, no attribute).
+  assert.equal(commentPart('12/x'), null)
+  assert.equal(commentPart('1'.repeat(40)), null)
+  assert.equal(commentPart('100'), 'comment-100')
 })

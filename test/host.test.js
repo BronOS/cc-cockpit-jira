@@ -155,14 +155,19 @@ test('Open: the window starts at once (type, notes key, Open in Jira), then ever
   assert.equal(o.spec.title, 'ABC-1: Checkout fails for EU cards')
   assert.deepEqual(o.spec.type, { name: 'inbox-item', data: { source: 'bronos.jira', id: 'ABC-1' } })
   assert.deepEqual(o.spec.notes, { key: 'jira:ABC-1' })
-  assert.deepEqual(o.spec.buttons.map((b) => b.id), ['browser'])
+  // Ask (labelled, opens the drawer) and ↗ as a core icon in the header's icon group.
+  assert.deepEqual(o.spec.buttons, [
+    { id: 'ask', label: 'Ask' },
+    { id: 'open-jira', label: 'Open in Jira', icon: 'open-external', slot: 'icon' },
+  ])
   assert.equal(o.spec.ready, undefined, 'the kit page shows its own loading state')
   await until(() => kitView(o, 'c-owner').phase === 'ready' && kitView(o, 'c-read').phase === 'ready')
   const s = kitView(o, 'c-owner').state
   assert.equal(s.key, 'ABC-1')
   assert.equal(s.url, `${SITE}/browse/ABC-1`)
   // Layout A: the key facts as pills under the h1, the rest folded under More details.
-  assert.match(s.html, /^<div class="card"><h1>ABC-1: Checkout fails for EU cards<\/h1>\n<dl class="facts">/)
+  assert.match(s.html, /^<div class="card" data-part="issue-head"><h1>ABC-1: Checkout fails for EU cards<\/h1>\n<dl class="facts">/)
+  assert.equal(s.banner, null, 'a window not opened from a mail has no banner')
   assert.match(s.html, /<details><summary>More details<\/summary><dl class="facts">/)
   assert.match(s.html, /<img data-asset="att10001" alt="shot.png"/)
   assert.deepEqual(s.assets.map((a) => [a.id, a.mime]), [['att10001', 'image/png']])
@@ -269,7 +274,7 @@ test('links: the document\'s own open in the clicking view; Open in Jira too; an
   await until(() => kitView(o, 'c-read').phase === 'ready')
   o.send({ type: 'cc-kit.link', url: `${SITE}/rest/api/3/attachment/content/10002` }, READER)
   o.send({ type: 'cc-kit.link', url: 'https://evil.example/x' }, OWNER)
-  await o.click('browser', READER)
+  await o.click('open-jira', READER)
   await new Promise((r) => setTimeout(r, 10))
   assert.deepEqual(opened.sort((a, b) => a[0].localeCompare(b[0])), [
     [`${SITE}/browse/ABC-1`, { view: 'web:2' }],

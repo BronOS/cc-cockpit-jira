@@ -97,7 +97,7 @@ function issueDocument(o) {
   const comments = commentsOf(issue, raw).map((c) => {
     const isNew = fresh.has(`c${c.id}`)
     const head = `<div class="card-header"><strong>${esc(c.by)}</strong> · ${esc(stamp(c.at))}${isNew ? ' · <span class="lozenge">new</span>' : ''}</div>`
-    return `<div class="card${isNew ? ' new' : ''}">${head}\n${render(c.body) || '<p><em>(empty comment)</em></p>'}</div>`
+    return `<div class="card${isNew ? ' new' : ''}"${partAttr(commentPart(c.id))}>${head}\n${render(c.body) || '<p><em>(empty comment)</em></p>'}</div>`
   })
 
   // Attachments: rendered after the comments have marked what they inline, but measured first.
@@ -207,8 +207,54 @@ function headerCard(i, lane, more = '') {
   if (i.created) meta.push(`Created ${esc(stamp(i.created))}`)
   if (i.updatedAt) meta.push(`Updated ${esc(stamp(i.updatedAt))}`)
   // `more`: the details folded under the pills (the issue window), in place of the muted line.
-  if (more) return `<div class="card"><h1>${esc(i.key)}: ${esc(i.summary || '')}</h1>\n<dl class="facts">${facts.join('')}</dl>\n<details><summary>More details</summary>${more}</details></div>`
-  return `<div class="card"><h1>${esc(i.key)}: ${esc(i.summary || '')}</h1>\n<dl class="facts">${facts.join('')}</dl>\n<div class="meta">${meta.join(' · ')}</div></div>`
+  if (more) return `<div class="card" data-part="${HEAD_PART}"><h1>${esc(i.key)}: ${esc(i.summary || '')}</h1>\n<dl class="facts">${facts.join('')}</dl>\n<details><summary>More details</summary>${more}</details></div>`
+  return `<div class="card" data-part="${HEAD_PART}"><h1>${esc(i.key)}: ${esc(i.summary || '')}</h1>\n<dl class="facts">${facts.join('')}</dl>\n<div class="meta">${meta.join(' · ')}</div></div>`
+}
+
+// Where "See …" in the window's mail banner scrolls: the kit keeps `data-part` names (a lower-case word, at most
+// 40 characters) on a block, so a comment card and the header card carry one; nothing else reads them.
+const HEAD_PART = 'issue-head'
+const PART_NAME = /^[a-z][a-z0-9-]{0,39}$/
+
+/** A comment card's part name, or null when Jira's id would not make a valid one (no target then). */
+function commentPart(id) {
+  const name = `comment-${String(id).toLowerCase()}`
+  return PART_NAME.test(name) ? name : null
+}
+
+function partAttr(name) {
+  return name ? ` data-part="${name}"` : ''
+}
+
+// The mail a window was opened for is often older than the person's look at the issue: a comment from up to this
+// long before the mail's time still counts as the one the mail was about (a mail goes out a little after the change).
+const MAIL_SLACK_MS = 120000
+
+/**
+ * What the banner of a window opened from a mail points at: `{ kind: 'comment' | 'change', part, isNew }`, or
+ * null (no link). The first entry that is New (others' activity after the seen mark, as the document marks
+ * it); a change or a mention is not drawn as an entry, so it points at the header card with the status and
+ * people. When nothing is New (the person saw it already, or the issue has no mark), the first comment at or
+ * after the mail's time less MAIL_SLACK_MS, which the page outlines without calling it New.
+ * @param {object} issue the kept issue (events)
+ * @param {{ mark?: number, lane?: string, fromAt: number }} o `mark` as the document was drawn with
+ */
+function seeTarget(issue, o) {
+  const lane = o.lane === 'mentioned' ? 'any' : o.lane || 'any'
+  const fresh = newEvents(issue, o.mark, lane).slice().sort((a, b) => a.at - b.at)
+  if (fresh.length) {
+    const e = fresh[0]
+    const part = e.kind === 'comment' ? commentPart(e.id.slice(1)) : null
+    return part ? { kind: 'comment', part, isNew: true } : { kind: 'change', part: HEAD_PART, isNew: true }
+  }
+  if (typeof o.fromAt !== 'number' || !Number.isFinite(o.fromAt)) return null
+  const since = o.fromAt - MAIL_SLACK_MS
+  const comments = (issue.events || []).filter((e) => e.kind === 'comment' && e.at >= since).sort((a, b) => a.at - b.at)
+  for (const c of comments) {
+    const part = commentPart(c.id.slice(1))
+    if (part) return { kind: 'comment', part, isNew: false }
+  }
+  return null
 }
 
 /** `{ id, by, at, body }` oldest first: ADF bodies from the raw issue, else the kept text. */
@@ -241,4 +287,4 @@ function attachmentsHtml(attachments, assets, inlined, site) {
   return `<h2>Attachments (${attachments.length})</h2>\n<ul class="attachment-list">${items.join('')}</ul>`
 }
 
-module.exports = { issueDetails, issueDocument, attachmentUrl, fmtSize, HTML_MAX_BYTES, statusTone, priorityTone }
+module.exports = { seeTarget, commentPart, HEAD_PART, MAIL_SLACK_MS, issueDetails, issueDocument, attachmentUrl, fmtSize, HTML_MAX_BYTES, statusTone, priorityTone }

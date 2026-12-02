@@ -16,12 +16,12 @@ const { compact, attachmentsOf, header } = require('./lib/model')
 const { poll, buildView, allRows, loadCache } = require('./lib/poll')
 const { loadSeen, seed, markRead, markUnread, emptySeen, bound } = require('./lib/seen')
 const { triageItem, mentionedBy } = require('./lib/triage')
-const { readableText, browseUrl, discussPrompt } = require('./lib/readable')
+const { readableText, browseUrl, discussPrompt, mailLine } = require('./lib/readable')
 const { pickTab, openerArgv } = require('./lib/actions')
 const { runCli } = require('./lib/cli')
 const { jsonFile } = require('./lib/store')
 const { hashOf, oneLine, cut, issueKey } = require('./lib/util')
-const { issueDocument, HTML_MAX_BYTES } = require('./lib/document')
+const { issueDocument, seeTarget, HTML_MAX_BYTES } = require('./lib/document')
 const { issueParts } = require('./lib/content')
 const { statusLane } = require('./lib/lanes')
 const svc = require('./lib/service')
@@ -465,15 +465,27 @@ function start(ctx, io = {}) {
     await ready
     if (!S.settings.ready) throw notConfigured()
     const reply = Boolean(o.reply) && writesOn()
+    const from = o.from || null
     const open = windows.get(key)
     if (open && !open.ended) {
-      try {
-        open.handle.focus()
-      } catch {}
-      if (reply) selectReply(open)
-      return open
+      if (from && !sameItem(open.from, from)) {
+        // The overlay's type is fixed at open, and the type is what names the item the header's type buttons act
+        // on (Gmail's Mark read, Inbox's Done): a window of another item (our own row, another mail's thread) is
+        // closed and opened again for this one. Reply's draft lives here (`forms`), so it survives.
+        endWindow(open)
+        closeQuietly(open.handle)
+      } else {
+        try {
+          open.handle.focus()
+        } catch {}
+        // The same mail thread again (a newer message of it): the banner says what this one was about. A plain
+        // open (our own row) keeps the banner.
+        if (from) updateFrom(open, from, o.sources)
+        if (reply) selectReply(open)
+        return open
+      }
     }
-    const win = startWindow(key)
+    const win = startWindow(key, from, o.sources)
     if (reply) selectReply(win)
     const refused = await overlayRefusal(win.handle)
     if (refused) {
@@ -488,8 +500,59 @@ function start(ctx, io = {}) {
     return win
   }
 
+  /** Whether two `from`s name the same feed item (the overlay type's data). */
+  function sameItem(a, b) {
+    return Boolean(a && b) && a.source === b.source && a.id === b.id
+  }
+
+  /** The header's Ask button: its label carries the overlay's note count (the drawer holds the notes). */
+  function windowButtons(notes) {
+    const ask = notes > 0 ? `Ask · ${notes} note${notes === 1 ? '' : 's'}` : 'Ask'
+    return [
+      { id: 'ask', label: ask },
+      // A core icon name: an older app shows it in today's order (it ignores `slot`).
+      { id: 'open-jira', label: 'Open in Jira', icon: 'open-external', slot: 'icon' },
+    ]
+  }
+
+  /**
+   * A window opened from a mail: what its banner shows (the mail plugin's line, the mail's time, and where See …
+   * scrolls), or null. The target is decided from the seen mark the window was first drawn with, so it matches
+   * the New marks the page shows.
+   */
+  function bannerOf(win) {
+    if (!win.from || !win.issue) return null
+    const target = seeTarget(win.issue, { mark: win.mark, lane: win.got ? win.got.lane : 'any', fromAt: win.from.at })
+    return { why: win.from.why, at: win.from.at, target }
+  }
+
+  /** A newer `from` for an open window of the same item: the banner follows it. */
+  function updateFrom(win, from, sources) {
+    addSourcesTo(win.handle, sources)
+    win.from = from
+    if (win.state) {
+      win.state = { ...win.state, banner: bannerOf(win) }
+      win.page.set(win.state, { document: win.state.html })
+    }
+  }
+
+  /**
+   * Provenance for guests: the banner carries the mail plugin's words, so the app is told the window's content
+   * comes from it too, and a guest who is not shown that plugin gets no window. The service call reaches us
+   * inside the plugin host, so the app cannot know this by itself.
+   */
+  function addSourcesTo(handle, sources) {
+    if (!Array.isArray(sources) || !sources.length) return
+    handle.addSources(sources)
+  }
+
+  /** The text Ask and Discuss hand to Claude: the issue, after the mail line when it was opened from one. */
+  function claudeText(win) {
+    return win.from ? `${mailLine(win.from.why)}\n\n${win.text}` : win.text
+  }
+
   /** The overlay and its page helper; throws when the app refused `start` itself or is too old for copies. */
-  function startWindow(key) {
+  function startWindow(key, from = null, sources = null) {
     const row = rowOf(key)
     const summary = row ? row.issue.summary : ''
     // The overlay API cannot retitle an open overlay: with no cached summary the title is the bare key.
@@ -498,16 +561,22 @@ function start(ctx, io = {}) {
       file: 'panels/issue.html',
       title: summary ? `${key}: ${cut(oneLine(summary), 80)}` : key,
       size: 'large',
-      type: overlayType(key),
+      // Opened from a mail: the mail plugin's item (its Mark read and Inbox's Done act on the mail); our own item
+      // buttons do not show on it (ownItem: the item is not ours).
+      type: from ? { name: 'inbox-item', data: { source: from.source, id: from.id } } : overlayType(key),
       // Core's notes and Ask (app 0.28.0); an older app ignores the key and the page goes without them.
       notes: { key: `jira:${key}` },
-      buttons: [{ id: 'browser', label: 'Open in Jira ↗' }],
+      buttons: windowButtons(0),
     })
     if (typeof handle.onConnect !== 'function') {
       // An app before overlays in every view (0.27.0) names no copy and no access: fail closed, nothing shown.
       closeQuietly(handle)
       throw new Error('this Jira version needs cc-cockpit 0.27.0 or later')
     }
+    // Before anything is posted: no copy may see the mail's line under the old provenance. An app without
+    // addSources cannot be told, so the window opens without the banner (still the mail's item).
+    if (from && typeof handle.addSources !== 'function') from = null
+    if (from) addSourcesTo(handle, sources)
     const page = makePage(handle, {
       ctx,
       project: (state, from) => ({ ...state, reply: mayReply(from) }),
@@ -515,18 +584,28 @@ function start(ctx, io = {}) {
       tabs: { ids: ['ask', 'reply'], first: 'ask' },
       guestError: 'This issue could not be loaded.',
     })
-    const win = { key, handle, page, ended: false, issue: null, text: '', loadSeq: 0, seen: false, selectAt: 0, loaded: null }
+    // `mark`: the seen mark the window was first drawn with (fixed then: a later read, after a Post, keeps the same
+    // New marks); `from`: the mail it was opened for, or null.
+    const win = { key, handle, page, ended: false, issue: null, text: '', loadSeq: 0, seen: false, selectAt: 0, loaded: null, from, mark: undefined, markFixed: false, disposers: [] }
     windows.set(key, win)
     const end = () => endWindow(win)
     handle.result.then(end, end)
     page.onMessage((m, from) => onWindowMessage(win, m, from))
     handle.onConnect((from) => onCopy(win, from))
-    if (typeof handle.onButton === 'function') handle.onButton('browser', (from) => openFor(browseUrl(cfg().site, key), from))
+    if (typeof handle.onButton === 'function') {
+      handle.onButton('open-jira', (from) => openFor(browseUrl(cfg().site, key), from))
+      // Ask opens or closes the drawer in the clicking view only (its copies), on the tab used last; a read guest's
+      // page has only Notes there.
+      handle.onButton('ask', (from) => {
+        if (typeof page.drawer === 'function' && from) page.drawer(from, { toggle: true })
+      })
+    }
     if (typeof handle.onDiscuss === 'function') {
-      handle.onDiscuss(() => (win.issue ? { text: discussPrompt(win.issue, win.text) } : null))
+      handle.onDiscuss(() => (win.issue ? { text: discussPrompt(win.issue, claudeText(win)) } : null))
     }
     // Core's Ask (app 0.28.0): the issue as text for the chat; core already refuses a read guest, and so do we.
-    if (typeof handle.onAsk === 'function') handle.onAsk((from) => (writer(from) && win.issue ? { text: win.text } : null))
+    if (typeof handle.onAsk === 'function') handle.onAsk((from) => (writer(from) && win.issue ? { text: claudeText(win) } : null))
+    watchNotes(win)
     return win
   }
 
@@ -534,7 +613,46 @@ function start(ctx, io = {}) {
     if (win.ended) return
     win.ended = true
     if (windows.get(win.key) === win) windows.delete(win.key)
+    for (const d of win.disposers.splice(0)) {
+      try {
+        d()
+      } catch {}
+    }
     win.page.dispose()
+  }
+
+  /** The Ask button's note count, kept current from the app's notes of the issue (any view's write). */
+  function watchNotes(win) {
+    if (typeof ctx.notes !== 'function' || typeof win.handle.setButtons !== 'function') return
+    let notes
+    try {
+      notes = ctx.notes(`jira:${win.key}`)
+    } catch (e) {
+      return ctx.log.warn(`notes of ${win.key}: ${e && e.message ? e.message : e}`)
+    }
+    if (!notes || typeof notes.list !== 'function' || typeof notes.onChange !== 'function') return
+    let shown = 0
+    let seq = 0
+    const count = async () => {
+      const n = ++seq
+      let state
+      try {
+        state = await notes.list()
+      } catch (e) {
+        return ctx.log.warn(`notes of ${win.key}: ${e && e.message ? e.message : e}`)
+      }
+      // Only the newest list counts (two writes close together answer out of order).
+      if (win.ended || n !== seq) return
+      const c = state && Array.isArray(state.notes) ? state.notes.length : 0
+      if (c === shown) return
+      shown = c
+      try {
+        win.handle.setButtons(windowButtons(c))
+      } catch {}
+    }
+    const off = notes.onChange(() => void count())
+    if (typeof off === 'function') win.disposers.push(off)
+    void count()
   }
 
   /** Read the issue into the window: loading, then the issue, or the error page with Try again (the owner's). */
@@ -554,15 +672,23 @@ function start(ctx, io = {}) {
       throw e
     }
     if (!current()) return
-    const { issue, lane, mark, stale } = got
+    const { issue, lane, stale } = got
+    // New marks are decided once, by the seen mark at the first read (markReadOnOpen moves it right after, a Post
+    // moves it too). A window opened from a mail for an issue with no mark (outside the lanes) marks nothing New:
+    // every comment would be.
+    if (!win.markFixed) {
+      win.markFixed = true
+      win.mark = win.from && typeof got.mark !== 'number' ? Infinity : got.mark
+    }
+    const mark = win.mark
     const site = cfg().site
     const staleNote = stale ? `Jira could not be reached, this is the copy from the last poll: ${stale}` : ''
-    const v = await issueView(got, staleNote, false, {}, true)
+    const v = await issueView({ ...got, mark }, staleNote, false, {}, true)
     if (!current()) return
     win.issue = issue
     win.text = readableText(issue, { site, mark, lane }) + (stale ? `\n\n(${staleNote})` : '')
     win.got = got
-    win.state = { key: issue.key, summary: issue.summary || '', url: browseUrl(site, issue.key), html: v.html, assets: v.assets }
+    win.state = { key: issue.key, summary: issue.summary || '', url: browseUrl(site, issue.key), html: v.html, assets: v.assets, banner: bannerOf(win) }
     win.page.set(win.state, { document: v.html })
     if (win.page.copies().some((c) => isOwner(c.from))) await seenOnOpen(win)
   }
@@ -652,7 +778,8 @@ function start(ctx, io = {}) {
   // Open issue. Their page never sees it (its own frame), and the refs are their data: checked here.
 
   const partsOf = new Map() // parent overlay id -> { key, handle, page }
-  const ANNOUNCE_KINDS = ['mail', 'event']
+  // `event` only (Calendar): a mail about an issue opens the issue's own window (openIssue with `from`).
+  const ANNOUNCE_KINDS = ['event']
   // Announcements that named no issue of a project we know yet (a mail opened before the first poll, or while the
   // settings were not ready): kept by overlay id and looked at again after a poll, the stored state's load and a
   // settings change (QA F6: onAnnounce decided once, and the mail never got its part). The app tells a listener of
@@ -1301,12 +1428,26 @@ function start(ctx, io = {}) {
     return svc.issueFacts(h, { me, browse: browseUrl(cfg().site, h.key), lane, source, at })
   }
 
+  /** The plugins behind the live service call (the app's word), or the one caller; never throws. */
+  function callersNow() {
+    try {
+      if (typeof ctx.services.callers === 'function') {
+        const list = ctx.services.callers()
+        if (Array.isArray(list)) return list.filter((x) => typeof x === 'string')
+      }
+    } catch {}
+    const one = caller()
+    return one === 'a plugin' ? [] : [one]
+  }
+
   async function serviceSite() {
     await ready
     const c = cfg()
     const me = S.cache && S.cache.me
     return {
       ready: S.settings.ready,
+      // openIssue takes `from` (0.11.0): an older Jira ignores the key, so a caller asks here first.
+      openFrom: true,
       site: S.settings.ready ? c.site : '',
       senders: S.settings.ready ? mailSendersOf(c) : [],
       account: me ? { accountId: me.accountId, displayName: me.displayName || '' } : null,
@@ -1385,12 +1526,19 @@ function start(ctx, io = {}) {
    * it, resolved once it is up (`{ opened: true }`), not when the issue is read. The caller is another
    * plugin acting on the person's click; the app's overlay limits (open windows, opens a minute) apply.
    */
-  async function serviceOpenIssue(rawKey, opts, who) {
+  async function serviceOpenIssue(rawKey, opts, who, sources) {
     const key = svc.checkKey(rawKey)
-    const reply = Boolean(opts && typeof opts === 'object' && opts.reply === true)
+    const o = opts && typeof opts === 'object' ? opts : {}
+    const reply = o.reply === true
+    // `from` (0.11.0): the mail the window is for; anything wrong in it, or a source that is not the caller,
+    // opens the issue as without it.
+    const from = o.from === undefined ? null : svc.fromOption(o.from, who)
+    if (o.from !== undefined && !from) ctx.log.info(`jira service: openIssue ${key} for ${who}: from ignored (not valid, or not the caller's)`)
     try {
-      await showWindow(key, { reply })
-      return { opened: true }
+      // The mail plugin is always one of the sources when its words are shown (callers() may name more).
+      const src = from ? [...new Set([...(sources || []), from.source])] : null
+      const win = await showWindow(key, { reply, from, sources: src })
+      return from && win.from ? { opened: true, from: true } : { opened: true }
     } catch (e) {
       ctx.log.info(`jira service: openIssue ${key} for ${who}: ${e && e.message ? e.message : e}`)
       throw svc.serviceError(e)
@@ -1404,7 +1552,8 @@ function start(ctx, io = {}) {
       issue: (key, opts) => serviceIssue(key, opts, caller()),
       document: (key, opts) => serviceDocument(key, opts, caller()),
       // v2 (0.9.0): the issue's window, as a click on a row opens it; `reply` selects the Reply tab.
-      openIssue: (key, opts) => serviceOpenIssue(key, opts, caller()),
+      // The callers are read here, while the call is live: they become the window's sources (guests).
+      openIssue: (key, opts) => serviceOpenIssue(key, opts, caller(), callersNow()),
     })
   }
 

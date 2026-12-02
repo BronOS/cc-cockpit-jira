@@ -276,6 +276,7 @@ function fakeCtx(opts = {}) {
         ctx.emitted.push({ service, event, data })
       },
       caller: () => ctx.callerId,
+      callers: () => (ctx.callerId ? [ctx.callerId] : []),
     },
     provided: {},
     emitted: [],
@@ -303,7 +304,29 @@ function fakeCtx(opts = {}) {
   if (opts.buttons) ctx.overlay.buttons = (name, provider) => (ctx.buttonProviders.push({ name, provider }), () => {})
   // App 0.28.0 (the overlay foundation): notes, Ask, announcements and parts. `opts.oldApp` (0.27.0) has none.
   if (!opts.oldApp) {
-    ctx.notes = () => ({})
+    // Notes per key, as the app keeps them: list / add / remove and onChange (enough for the Ask button's count).
+    ctx.noteStore = new Map()
+    ctx.notes = (key) => {
+      if (!ctx.noteStore.has(key)) ctx.noteStore.set(key, { notes: [], listeners: [] })
+      const k = ctx.noteStore.get(key)
+      const changed = () => k.listeners.forEach((fn) => fn())
+      return {
+        async list() {
+          return { global: '', notes: structuredClone(k.notes), rev: k.notes.length }
+        },
+        async add(n) {
+          const note = { id: `n${k.notes.length + 1}`, quote: n.quote, anchor: n.anchor ?? null, text: n.text, rev: 1, author: { plugin: true } }
+          k.notes.push(note)
+          changed()
+          return structuredClone(note)
+        },
+        async remove(id) {
+          k.notes = k.notes.filter((x) => x.id !== id)
+          changed()
+        },
+        onChange: (fn) => (k.listeners.push(fn), () => k.listeners.splice(k.listeners.indexOf(fn) >>> 0, 1)),
+      }
+    }
     ctx.overlay.onAnnounce = (kind, fn) => (ctx.announceListeners.push({ kind, fn }), () => {})
     ctx.overlay.part = (overlayId, spec) => {
       if (opts.partRefuse) throw new Error(opts.partRefuse)
@@ -370,7 +393,8 @@ function fakeOverlay(ctx, opts, spec, list) {
     }
     handle.onDisconnect = (fn) => (o.disconnects.push(fn), () => {})
     handle.hide = () => {}
-    handle.addSources = () => {}
+    // Records each call with how many posts had gone out by then (provenance must come before the content).
+    handle.addSources = (ids) => (o.sources = o.sources || []).push({ ids: structuredClone(ids), postsBefore: o.posts.length })
   }
   if (!opts.oldApp && !opts.noPerView) {
     handle.onAsk = (fn) => ((o.ask = fn), () => {})

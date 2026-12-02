@@ -13,6 +13,13 @@
 //   of a lookup is cached (TTL) so a mail plugin asking about the same key every poll costs nothing.
 // - Results are plain data (the registry copies them with structuredClone). Errors are thrown as
 //   `jira: <why>`; nothing here ever carries the token (the client's messages never do either).
+// - `openIssue(key, { reply?, from? })` (from 0.11.0): `from` is the mail a window is opened for
+//   (`{ source, id, why, at }`, checked by fromOption below). It is taken only from the plugin it names
+//   (`source` equals the caller the app names), and anything wrong in it is ignored: the issue opens as
+//   without it, never an error. `site()` answers `openFrom: true` and openIssue `{ opened: true, from: true }`
+//   when it took `from`, so a caller tells an older Jira (which ignores the key) from this one. Windows opened
+//   for another plugin count against this plugin's overlay limits (3 open, 10 started a minute): a refusal
+//   rejects, and the caller (Gmail) opens its own window instead.
 
 const { issueKey } = require('./util')
 
@@ -30,6 +37,32 @@ const MAX_AGE = { def: 300000, min: 15000, max: 3600000 }
 const NEGATIVE_MS = 300000 // a key Jira does not know (or hides) is not asked again for 5 min
 const LOOKUP_CACHE = 300
 const KEY_MAX = 64
+
+const FROM_ID_MAX = 200
+const FROM_WHY_MAX = 120
+const FROM_SOURCE_MAX = 100
+// A plugin id: dot-separated lower-case words (`bronos.gmail`), as the app names a caller.
+const PLUGIN_ID = /^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/
+// Plain text on one line: no control characters (a newline included) and no bidi or invisible formatting, which
+// could make the banner read as something other than what it says.
+const NOT_PLAIN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/
+
+/**
+ * The `from` of an `openIssue` call: `{ source, id, why, at }` when every piece is right and `source` is the
+ * calling plugin, else null (the caller's words: the window then opens as a plain one). Nothing is cut or
+ * cleaned: a `why` over the limit is refused, so the banner never shows less than the caller meant.
+ * @param {unknown} value the caller's `from`
+ * @param {string} caller the plugin the app names as the caller (`ctx.services.caller()`)
+ */
+function fromOption(value, caller) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const { source, id, why, at } = value
+  if (typeof source !== 'string' || source.length > FROM_SOURCE_MAX || !PLUGIN_ID.test(source) || source !== caller) return null
+  if (typeof id !== 'string' || id.length < 1 || id.length > FROM_ID_MAX) return null
+  if (typeof why !== 'string' || !why.trim() || why.length > FROM_WHY_MAX || NOT_PLAIN.test(why)) return null
+  if (typeof at !== 'number' || !Number.isFinite(at) || at <= 0) return null
+  return { source, id, why: why.trim(), at }
+}
 
 /** The issue key of a service argument (`ABC-123`, upper-cased), or null: strings only, bounded. */
 function serviceKey(value) {
@@ -172,4 +205,4 @@ function serviceError(e) {
   return new Error(m.startsWith('jira: ') ? m : `jira: ${m}`)
 }
 
-module.exports = { serviceKey, checkKey, issueOptions, documentOptions, createLimiter, createTtlCache, issueFacts, serviceError, LIMITS, MAX_AGE, NEGATIVE_MS, LOOKUP_CACHE, KEY_MAX }
+module.exports = { fromOption, FROM_ID_MAX, FROM_WHY_MAX, serviceKey, checkKey, issueOptions, documentOptions, createLimiter, createTtlCache, issueFacts, serviceError, LIMITS, MAX_AGE, NEGATIVE_MS, LOOKUP_CACHE, KEY_MAX }

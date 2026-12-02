@@ -5,7 +5,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const host = require('../dist/host')
 const svc = require('../dist/lib/service')
-const { fakeJira, fakeCtx, fakeTriage, fixture, picture, SITE, TOKEN, ME, NOW, CONFIGURED, kitView, until, OWNER } = require('./fakes')
+const { fakeJira, fakeCtx, fakeTriage, fixture, picture, SITE, TOKEN, ME, NOW, CONFIGURED, kitView, until, OWNER, READER } = require('./fakes')
 
 function boot(opts = {}) {
   const jira = fakeJira(opts.jira)
@@ -104,7 +104,8 @@ test('site(): not configured says so; configured: the site, jira@<host>, the acc
 
   const { call, h } = boot()
   const s1 = await call('site')
-  assert.deepEqual(s1, { ready: true, site: SITE, senders: ['jira@acme.atlassian.net'], account: null })
+  // openFrom: openIssue takes `from` (a caller tells this Jira from an older one, which ignores the key).
+  assert.deepEqual(s1, { ready: true, openFrom: true, site: SITE, senders: ['jira@acme.atlassian.net'], account: null })
   await h.pollNow('test')
   assert.deepEqual((await call('site')).account, { accountId: ME, displayName: 'Oleg Example' })
   await h.stop()
@@ -305,4 +306,144 @@ test('LIMITS.content: 1 at a time, 30 a minute, nothing waits (a second call whi
   await assert.rejects(l.run(async () => 1), /^Error: jira: busy/)
   release(7)
   assert.equal(await first, 7)
+})
+
+
+// ---- openIssue with `from` (0.11.0): a window opened for a mail ----
+
+const C101 = 1793524500000 // Ann's comment in issue-ABC-1.json (the newest activity of others)
+const FROM = { source: 'bronos.gmail', id: 'thread-1', why: 'Ann Smith commented', at: C101 + 30000 }
+
+test('fromOption: every piece checked; anything wrong, or a source that is not the caller, is null', () => {
+  assert.deepEqual(svc.fromOption(FROM, 'bronos.gmail'), FROM)
+  assert.deepEqual(svc.fromOption({ ...FROM, why: '  Ann Smith commented ' }, 'bronos.gmail').why, 'Ann Smith commented')
+  const bad = [
+    null, 'x', [], {},
+    { ...FROM, source: 'bronos.calendar' }, // not the caller
+    { ...FROM, source: 'Bronos.Gmail' }, { ...FROM, source: 'gmail' }, { ...FROM, source: 42 },
+    { ...FROM, id: '' }, { ...FROM, id: 'x'.repeat(201) }, { ...FROM, id: 7 },
+    { ...FROM, why: '' }, { ...FROM, why: '   ' }, { ...FROM, why: 'x'.repeat(121) }, { ...FROM, why: 'line\nbreak' },
+    { ...FROM, why: `Ann${String.fromCharCode(0x202e)}moc.live` }, { ...FROM, why: 3 },
+    { ...FROM, at: Infinity }, { ...FROM, at: NaN }, { ...FROM, at: '1' }, { ...FROM, at: 0 }, { ...FROM, at: undefined },
+  ]
+  for (const b of bad) assert.equal(svc.fromOption(b, 'bronos.gmail'), null, JSON.stringify(b))
+  assert.equal(svc.fromOption({ ...FROM, id: 'x'.repeat(200), why: 'y'.repeat(120) }, 'bronos.gmail').id.length, 200)
+})
+
+test('openIssue with from: the mail item\'s type, the banner in every copy (a read guest too, no Reply), sources first', async () => {
+  const { ctx, call, h } = boot()
+  await h.pollNow('test')
+  assert.deepEqual(await call('openIssue', 'ABC-1', { from: FROM }), { opened: true, from: true })
+  const o = ctx.overlays[0]
+  assert.deepEqual(o.spec.type, { name: 'inbox-item', data: { source: 'bronos.gmail', id: 'thread-1' } })
+  assert.deepEqual(o.sources, [{ ids: ['bronos.gmail'], postsBefore: 0 }], 'the mail plugin is a source before anything is posted')
+  o.connect(OWNER)
+  o.connect(READER)
+  await until(() => kitView(o, 'c-owner').phase === 'ready' && kitView(o, 'c-read').phase === 'ready')
+  // The seen marks were seeded at the poll: nothing is New, so See … points at the comment the mail was about.
+  const banner = { why: 'Ann Smith commented', at: FROM.at, target: { kind: 'comment', part: 'comment-101', isNew: false } }
+  assert.deepEqual(kitView(o, 'c-owner').state.banner, banner)
+  assert.deepEqual(kitView(o, 'c-read').state.banner, banner)
+  assert.equal(kitView(o, 'c-read').state.reply, false, 'a read guest gets the banner and the issue, no Reply')
+  assert.match(kitView(o, 'c-read').state.html, /data-part="comment-101"/)
+  // Ask and Discuss start with what the mail was about.
+  assert.match((await o.ask(OWNER)).text, /^Opened from a mail: Ann Smith commented\n\nABC-1: Checkout fails/)
+  assert.match((await o.discuss(OWNER)).text, /^About Jira ABC-1: .*\n\nThe issue as it is now[^\n]*\n\nOpened from a mail: Ann Smith commented\n/)
+  await h.stop()
+})
+
+test('openIssue with an invalid from, or one naming another plugin: a plain window, no banner, no throw', async () => {
+  for (const [from, as] of [[{ ...FROM, why: 'x'.repeat(121) }, 'bronos.gmail'], [{ ...FROM, at: 'soon' }, 'bronos.gmail'], [FROM, 'bronos.calendar'], ['thread-1', 'bronos.gmail']]) {
+    const { ctx, h } = boot()
+    await h.pollNow('test')
+    assert.deepEqual(await ctx.callService('jira', 'openIssue', ['ABC-1', { from }], as), { opened: true })
+    const o = ctx.overlays[0]
+    assert.deepEqual(o.spec.type, { name: 'inbox-item', data: { source: 'bronos.jira', id: 'ABC-1' } })
+    assert.equal(o.sources, undefined, 'no sources added')
+    o.connect(OWNER)
+    await until(() => kitView(o, 'c-owner').phase === 'ready')
+    assert.equal(kitView(o, 'c-owner').state.banner, null)
+    assert.ok(ctx.logs.some(([, t]) => /from ignored/.test(t)))
+    await h.stop()
+  }
+})
+
+test('openIssue with from: an open window of another item is replaced (Reply draft kept); the same thread updates the banner', async () => {
+  const { ctx, call, h } = boot()
+  await h.pollNow('test')
+  // Opened from Jira's own row first, with a Reply draft.
+  await ctx.sendPanel({ type: 'open', key: 'ABC-1' })
+  const row = ctx.overlays[0]
+  row.connect(OWNER)
+  await until(() => kitView(row, 'c-owner').phase === 'ready')
+  row.send({ type: 'replyOpen' }, OWNER)
+  await until(() => kitView(row, 'c-owner').own.some((m) => m.type === 'reply' && m.loaded))
+  row.send({ type: 'edit', comment: 'half written', transitionId: '' }, OWNER)
+  // The mail: the row's window closes and one with the mail's type opens.
+  assert.deepEqual(await call('openIssue', 'ABC-1', { from: FROM }), { opened: true, from: true })
+  assert.equal(row.closed, true)
+  assert.equal(ctx.overlays.length, 2)
+  const m = ctx.overlays[1]
+  assert.deepEqual(m.spec.type.data, { source: 'bronos.gmail', id: 'thread-1' })
+  m.connect(OWNER)
+  m.send({ type: 'replyOpen' }, OWNER)
+  await until(() => kitView(m, 'c-owner').own.some((x) => x.type === 'reply' && x.comment === 'half written'))
+  await until(() => kitView(m, 'c-owner').phase === 'ready')
+  // The same thread again, a newer message: focused, the banner follows; New marks stay as first drawn.
+  const html = kitView(m, 'c-owner').state.html
+  assert.deepEqual(await call('openIssue', 'ABC-1', { from: { ...FROM, why: 'Ann Smith moved it', at: FROM.at + 1000 } }), { opened: true, from: true })
+  assert.equal(ctx.overlays.length, 2)
+  assert.equal(m.focused, 1)
+  await until(() => kitView(m, 'c-owner').state.banner.why === 'Ann Smith moved it')
+  assert.equal(kitView(m, 'c-owner').state.html, html)
+  // A plain open (Jira's own row) of the mail's window focuses it and keeps the banner.
+  await ctx.sendPanel({ type: 'open', key: 'ABC-1' })
+  assert.equal(ctx.overlays.length, 2)
+  assert.equal(m.focused, 2)
+  assert.equal(kitView(m, 'c-owner').state.banner.why, 'Ann Smith moved it')
+  // Another thread about the same issue: replaced again.
+  await call('openIssue', 'ABC-1', { from: { ...FROM, id: 'thread-2' } })
+  assert.equal(m.closed, true)
+  assert.deepEqual(ctx.overlays[2].spec.type.data, { source: 'bronos.gmail', id: 'thread-2' })
+  await h.stop()
+})
+
+test('openIssue with from, an issue with no seen mark (outside the lanes): no New marks; See … only from the mail\'s time', async () => {
+  const raw = fixture('issue-ABC-1.json')
+  raw.key = 'OPS-5'
+  const { ctx, call, h } = boot({ jira: { issues: { 'OPS-5': raw } } })
+  await h.pollNow('test')
+  await call('openIssue', 'OPS-5', { from: FROM })
+  const o = ctx.overlays[0]
+  o.connect(OWNER)
+  await until(() => kitView(o, 'c-owner').phase === 'ready')
+  const s = kitView(o, 'c-owner').state
+  assert.ok(!s.html.includes('card new'), 'nothing New without a mark')
+  assert.ok(!/\[new\]/.test((await o.ask(OWNER)).text), 'nor in the text Claude gets')
+  assert.deepEqual(s.banner.target, { kind: 'comment', part: 'comment-101', isNew: false })
+  // A mail long after every comment: no target, the banner alone.
+  await call('openIssue', 'OPS-5', { from: { ...FROM, id: 'thread-9', at: C101 + 3600000 } })
+  const o2 = ctx.overlays[1]
+  o2.connect(OWNER)
+  await until(() => kitView(o2, 'c-owner').phase === 'ready')
+  assert.deepEqual(kitView(o2, 'c-owner').state.banner, { why: FROM.why, at: C101 + 3600000, target: null })
+  await h.stop()
+})
+
+test('the Ask button counts the notes of the issue (any view\'s write)', async () => {
+  const { ctx, call, h } = boot()
+  await h.pollNow('test')
+  await call('openIssue', 'ABC-1', { from: FROM })
+  const o = ctx.overlays[0]
+  const label = () => o.buttons.find((b) => b.id === 'ask').label
+  assert.equal(label(), 'Ask')
+  const notes = ctx.notes('jira:ABC-1')
+  const a = await notes.add({ quote: 'q', text: '' })
+  await until(() => label() === 'Ask · 1 note')
+  await notes.add({ quote: 'r', text: 'x' })
+  await until(() => label() === 'Ask · 2 notes')
+  await notes.remove(a.id)
+  await until(() => label() === 'Ask · 1 note')
+  assert.deepEqual(o.buttons.find((b) => b.id === 'open-jira'), { id: 'open-jira', label: 'Open in Jira', icon: 'open-external', slot: 'icon' })
+  await h.stop()
 })

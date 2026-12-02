@@ -58,4 +58,12 @@ function discussPrompt(issue, text, max = PROMPT_MAX) {
   return cut(body, max)
 }
 
-module.exports = { readableText, browseUrl, discussPrompt, PROMPT_MAX }
+/**
+ * The line Ask and Discuss put before the issue in a window opened from a mail: what the mail was about, in the
+ * mail plugin's words (one line of plain text, checked by service.fromOption).
+ */
+function mailLine(why) {
+  return `Opened from a mail: ${oneLine(why)}`
+}
+
+module.exports = { readableText, browseUrl, discussPrompt, mailLine, PROMPT_MAX }

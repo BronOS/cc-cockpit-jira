@@ -280,7 +280,7 @@ test('Reply is the window\'s tab: no toolbar Reply or send button; writes off dr
   const info = { type: { name: 'inbox-item', data: { source: 'bronos.jira', id: 'ABC-1' } }, title: 't', opener: 'bronos.jira' }
   assert.ok(!(await provider(info)).some((b) => b.id === 'reply'))
   const o = await openReply(ctx, OWNER)
-  assert.deepEqual(o.buttons.map((b) => b.id), ['browser'], 'no send button: Post is in the tab')
+  assert.deepEqual(o.buttons.map((b) => b.id), ['ask', 'open-jira'], 'no send button: Post is in the tab')
   edit(o, OWNER, 'unsent')
   await until(() => kitView(o, 'c-owner').phase === 'ready')
   await ctx.changeSettings({ ...CONFIGURED, writes: 'off' })
