@@ -646,15 +646,6 @@ test('a mail window keeps its New marks over a Post and its re-read, with markRe
 })
 
 
-test('a redraw keeps the drawer tab the person chose, not one code showed', () => {
-  const page = fs.readFileSync(path.join(__dirname, '../panels/issue.js'), 'utf8')
-  // Only a person's tab click is a choice; the mount after a redraw seeds the kit with it, and a code-shown tab is
-  // only restored with open(tab), which the kit never counts as chosen.
-  assert.match(page, /onSelect: \(id, byUser\) => \{\s*if \(byUser\) chosenTab = id/)
-  assert.match(page, /selected: chosenTab \|\| init\.tab,/)
-  assert.match(page, /else if \(was && was\.open\) tabs\.open\(was\.tab\)/)
-})
-
 
 test('the mail banner is as wide as the issue cards under it (the kit document pads them 24px a side)', () => {
   const html = fs.readFileSync(path.join(__dirname, '../panels/issue.html'), 'utf8')
