@@ -161,7 +161,9 @@ function makePage(handle, opts = {}) {
   const tabFor = (from) => {
     if (from.access === 'owner') return lastTab || first
     if (from.access === 'write') return ids.includes('ask') ? 'ask' : first
-    return ids.includes('details') ? 'details' : first
+    // A read guest has no Ask: Details, else Notes (read only), else the first tab.
+    if (ids.includes('details')) return 'details'
+    return ids.includes('notes') ? 'notes' : first
   }
   const failedFor = (c) => ({
     type: 'cc-kit.failed',
@@ -310,6 +312,21 @@ function makePage(handle, opts = {}) {
     })
   )
 
+  /**
+   * Posts `message` to the copies of the view that clicked: a header button's `onButton` (or a type button's
+   * `run`) gives `from` with the view but no copy, and a view can hold two copies for a moment (a reload). The
+   * same message as `post` would carry, so what it holds is the plugin's to decide per access (`from.access`).
+   * Holder mode: the one page, once it said hello. True when a copy was told.
+   */
+  const toView = (from, message) => {
+    if (holder) return holder.greeted ? send(holder, message) : false
+    const view = from && typeof from === 'object' && typeof from.view === 'string' && from.view ? from.view : null
+    if (!view) return false
+    let told = false
+    for (const c of greeted()) if (c.from.view === view && send(c, message)) told = true
+    return told
+  }
+
   return {
     set(next, setOpts = {}) {
       state = next
@@ -332,6 +349,17 @@ function makePage(handle, opts = {}) {
       const c = copies.get(copy)
       return c ? send(c, message) : false
     },
+    /**
+     * Opens (or toggles) the page's drawer in the view that clicked: the opener's Ask button's `onButton` gives
+     * `from` with the view, and only that view's copies hear it (another screen's drawer stays as its person left
+     * it). Holder mode: the one page. True when a copy was told.
+     */
+    drawer(from, drawerOpts = {}) {
+      const m = { type: 'cc-kit.drawer', toggle: !!(drawerOpts && drawerOpts.toggle === true) }
+      if (drawerOpts && typeof drawerOpts.tab === 'string' && TAB_ID.test(drawerOpts.tab)) m.tab = drawerOpts.tab
+      return toView(from, m)
+    },
+    toView,
     each(message) {
       for (const c of greeted()) send(c, typeof message === 'function' ? message({ copy: c.copy, from: c.from }) : message)
     },

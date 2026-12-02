@@ -1,4 +1,4 @@
-/* cc-cockpit overlay kit 0.1.5. Copied from kit/src/cc-kit.css by scripts/build-kit.mjs; do not edit. */
+/* cc-cockpit overlay kit 0.2.0. Copied from kit/src/cc-kit.css by scripts/build-kit.mjs; do not edit. */
 /* cc-cockpit overlay kit styles (kit/README.md). On the app theme's variables (--cc-*), so a page follows the theme.
    Every state is marked by shape, weight or an icon plus text, never colour alone. */
 
@@ -137,8 +137,10 @@
 .cc-kit-doc.mail details.mail-footer > summary { font-weight: 500; color: var(--cc-fg-muted); }
 .cc-kit-doc.mail details.mail-footer a { color: var(--cc-fg-muted); border-bottom-color: color-mix(in srgb, var(--cc-fg-muted) 35%, transparent); }
 .cc-kit-doc [data-part][hidden] { display: none !important; }
-.cc-kit-doc mark.cc-kit-note { background: var(--cc-accent-soft, color-mix(in srgb, var(--cc-accent) 22%, transparent)); color: inherit; border-bottom: 2px solid var(--cc-accent); }
-.cc-kit-doc mark.cc-kit-note.cc-kit-flash { outline: 2px solid var(--cc-accent); }
+/* Noted text: CSS custom highlights (document.mjs), no element around the text. A highlight takes only colours and
+   text decoration, so the underline stands in for the old border. */
+::highlight(cc-kit-note) { background-color: color-mix(in srgb, var(--cc-accent) 22%, transparent); text-decoration: underline 2px var(--cc-accent); text-underline-offset: 3px; }
+::highlight(cc-kit-note-flash) { background-color: color-mix(in srgb, var(--cc-accent) 50%, transparent); }
 
 /* ---- Shared bits ---- */
 .cc-kit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -153,6 +155,15 @@
 /* ---- Selection menu ---- */
 .cc-kit-selmenu { position: fixed; z-index: 10; display: flex; gap: 4px; padding: 4px; background: var(--cc-surface-2); border: 1px solid var(--cc-border-strong); border-radius: var(--cc-radius-m, 6px); box-shadow: 0 2px 8px var(--cc-shadow); }
 .cc-kit-selmenu[hidden] { display: none; }
+.cc-kit-selmenu { flex-direction: column; }
+.cc-kit-selmenu-row { display: flex; gap: 4px; }
+.cc-kit-selmenu-error { max-width: 320px; }
+
+/* ---- Note box at a selection ---- */
+.cc-kit-notebox { position: fixed; z-index: 11; width: 340px; max-width: calc(100vw - 16px); box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; padding: 8px; background: var(--cc-surface-2); border: 1px solid var(--cc-border-strong); border-radius: var(--cc-radius-m, 6px); box-shadow: 0 6px 20px var(--cc-shadow); }
+.cc-kit-notebox .cc-kit-quote { font-size: 12px; overflow-wrap: anywhere; }
+.cc-kit-notebox-row { justify-content: flex-end; }
+.cc-kit-notebox [hidden] { display: none; }
 
 /* ---- Notes ---- */
 .cc-kit-notes-head { margin: 8px 0 4px; font-size: 13px; font-weight: 600; }
@@ -164,6 +175,7 @@
 .cc-kit-quote-link:hover { color: var(--cc-fg); text-decoration: underline; }
 .cc-kit-note-text { margin: 2px 0; white-space: pre-wrap; }
 .cc-kit-note-by { color: var(--cc-fg-subtle); font-size: 12px; }
+.cc-kit-note-empty { color: var(--cc-fg-subtle); font-style: italic; }
 .cc-kit-note-draft { margin: 6px 0; padding: 6px; border: 1px dashed var(--cc-border-strong); border-radius: var(--cc-radius-s, 4px); }
 .cc-kit-note-draft[hidden] { display: none; }
 .cc-kit-global { margin: 8px 0; }
@@ -200,12 +212,21 @@
 .cc-kit-tabbody > [hidden] { display: none; }
 .cc-kit-tab-back { display: none; }
 @media (max-width: 700px) {
-  .cc-kit-tabs { flex-direction: column-reverse; }
-  .cc-kit-tabbar { border-bottom: none; border-top: 1px solid var(--cc-border); }
-  .cc-kit-tabs:not(.cc-kit-tabs-open) .cc-kit-tabbody { display: none; }
+  .cc-kit-tabs:not(.cc-kit-drawer) { flex-direction: column-reverse; }
+  .cc-kit-tabs:not(.cc-kit-drawer) .cc-kit-tabbar { border-bottom: none; border-top: 1px solid var(--cc-border); }
+  .cc-kit-tabs:not(.cc-kit-tabs-open):not(.cc-kit-drawer) .cc-kit-tabbody { display: none; }
   .cc-kit-tabs.cc-kit-tabs-open { position: fixed; inset: 0; z-index: 5; background: var(--cc-bg); }
   .cc-kit-tabs.cc-kit-tabs-open .cc-kit-tab-back { display: inline-block; margin-bottom: 6px; }
 }
+
+/* ---- Drawer (side tabs with drawer: true): over the right edge, the document under it never reflows ---- */
+.cc-kit-tabs.cc-kit-drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 6; width: 380px; max-width: 100vw; box-sizing: border-box; background: var(--cc-surface-1, var(--cc-bg)); border-left: 1px solid var(--cc-border); box-shadow: -4px 0 16px var(--cc-shadow); }
+.cc-kit-tabs.cc-kit-drawer[hidden] { display: none; }
+.cc-kit-drawer .cc-kit-tabbar { align-items: center; padding-right: 4px; }
+.cc-kit-grow { flex: 1; }
+.cc-kit-drawer-close { background: none; border: none; color: var(--cc-fg-muted); padding: 4px 8px; cursor: pointer; }
+.cc-kit-drawer-close:hover { color: var(--cc-fg); }
+@media (max-width: 700px) { .cc-kit-tabs.cc-kit-drawer { width: 100vw; border-left: none; } }
 
 /* ---- Original frame ---- */
 .cc-kit-original-frame { display: block; width: 100%; height: 70vh; border: 1px solid var(--cc-border); border-radius: 8px; background: #fff; color-scheme: light; }
