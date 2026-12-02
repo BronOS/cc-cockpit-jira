@@ -27,6 +27,9 @@
       .page-tools { display: flex; justify-content: flex-end; }
       .page-tools:empty { display: none; }
       /* What the mail was about: a framed line with a bold lead, not a colour alone. */
+      /* Lined up with the issue's cards under it: the kit's document pads its cards 24px on each side, and the banner's
+         own padding and border count inside its width (else it stood out past the column on both sides). */
+      #main > .mail-banner { box-sizing: border-box; width: calc(100% - 48px); max-width: calc(860px - 48px); }
       .mail-banner { margin: 4px auto 10px; padding: 6px 10px; border: 1px solid var(--cc-border-strong); border-left: 3px solid var(--cc-accent); border-radius: 4px; background: var(--cc-surface-1); overflow-wrap: anywhere; }
       .mail-banner strong { font-weight: 700; }
       /* The entry See … scrolled to: an outline, with the "new" lozenge (or none) saying whether it is new. */

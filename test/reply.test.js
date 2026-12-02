@@ -654,3 +654,10 @@ test('a redraw keeps the drawer tab the person chose, not one code showed', () =
   assert.match(page, /selected: chosenTab \|\| init\.tab,/)
   assert.match(page, /else if \(was && was\.open\) tabs\.open\(was\.tab\)/)
 })
+
+
+test('the mail banner is as wide as the issue cards under it (the kit document pads them 24px a side)', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../panels/issue.html'), 'utf8')
+  assert.match(html, /#main > \.mail-banner \{ box-sizing: border-box; width: calc\(100% - 48px\); max-width: calc\(860px - 48px\); \}/)
+  assert.match(html, /#main > \* \{ max-width: 860px;/)
+})
