@@ -522,7 +522,7 @@ function start(ctx, io = {}) {
    */
   function bannerOf(win) {
     if (!win.from || !win.issue) return null
-    const target = seeTarget(win.issue, { mark: win.mark, lane: win.got ? win.got.lane : 'any', fromAt: win.from.at })
+    const target = seeTarget(win.issue, { mark: win.mark, lane: win.got ? win.got.lane : 'any', fromAt: win.from.at, shown: win.shown })
     return { why: win.from.why, at: win.from.at, target }
   }
 
@@ -688,6 +688,7 @@ function start(ctx, io = {}) {
     win.issue = issue
     win.text = readableText(issue, { site, mark, lane }) + (stale ? `\n\n(${staleNote})` : '')
     win.got = got
+    win.shown = v.commentParts || []
     win.state = { key: issue.key, summary: issue.summary || '', url: browseUrl(site, issue.key), html: v.html, assets: v.assets, banner: bannerOf(win) }
     win.page.set(win.state, { document: v.html })
     if (win.page.copies().some((c) => isOwner(c.from))) await seenOnOpen(win)
@@ -773,8 +774,8 @@ function start(ctx, io = {}) {
 
   // ---- parts: an issue beside another plugin's window (D13) ----
   //
-  // Gmail and Calendar announce what their window shows (`handle.announce({ kind: 'mail' | 'event', refs })`); a ref
-  // that is an issue key of a project this plugin knows gets our own part beside their page: a compact issue with
+  // Calendar announces what its window shows (`handle.announce({ kind: 'event', refs })`; Gmail's `mail` kind is no
+  // longer heard: a Jira mail opens the issue's window through openIssue with `from`); a ref that is an issue key of a project this plugin knows gets our own part beside their page: a compact issue with
   // Open issue. Their page never sees it (its own frame), and the refs are their data: checked here.
 
   const partsOf = new Map() // parent overlay id -> { key, handle, page }
@@ -980,7 +981,7 @@ function start(ctx, io = {}) {
       if (r.late) ctx.log.info(`${issue.key}: ${r.late} image(s) not downloaded in time, shown as links (cached for the next open)`)
     }
     const doc = issueDocument({ issue, raw, site: cfg().site, mark, lane, assets: byAttachment, note, aside: Boolean(withAside), fold, ...(budget.maxHtmlBytes ? { maxBytes: budget.maxHtmlBytes } : {}) })
-    return { html: doc.html, assets, aside: doc.aside }
+    return { html: doc.html, assets, aside: doc.aside, commentParts: doc.commentParts }
   }
 
 

@@ -632,3 +632,18 @@ test("Inbox's open with closeOnAction false puts it in the window's type; only a
     await h.stop()
   }
 })
+
+
+test('overlay buttons: a refused Mark read throws and closes nothing', async () => {
+  const { ctx, h } = boot()
+  await h.pollNow('test')
+  const provider = ctx.buttonProviders[0].provider
+  await ctx.callService('inbox-feed', 'act', ['ABC-1', 'markUnread'])
+  const [read] = await provider(ITEM('ABC-1'))
+  assert.equal(read.id, 'markRead')
+  // The seen marks are gone (as before the first poll): setRead refuses, so the run throws: no { close: true }.
+  h.S.seen = null
+  await assert.rejects(read.run(), /no poll yet/)
+  assert.equal(ctx.lastState().notice.kind, 'error')
+  await h.stop()
+})

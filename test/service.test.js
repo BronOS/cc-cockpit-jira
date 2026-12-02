@@ -336,7 +336,9 @@ test('openIssue with from: the mail item\'s type, the banner in every copy (a re
   assert.deepEqual(await call('openIssue', 'ABC-1', { from: FROM }), { opened: true, from: true })
   const o = ctx.overlays[0]
   assert.deepEqual(o.spec.type, { name: 'inbox-item', data: { source: 'bronos.gmail', id: 'thread-1' } })
-  assert.deepEqual(o.sources, [{ ids: ['bronos.gmail'], postsBefore: 0 }], 'the mail plugin is a source before anything is posted')
+  assert.deepEqual(o.sources.map((s) => s.ids), [['bronos.gmail']])
+  // Before the page helper listens or anything is posted (to a copy or not): no copy sees the mail's line first.
+  assert.equal(o.calls[0], 'addSources', o.calls.join(' '))
   o.connect(OWNER)
   o.connect(READER)
   await until(() => kitView(o, 'c-owner').phase === 'ready' && kitView(o, 'c-read').phase === 'ready')
@@ -446,4 +448,31 @@ test('the Ask button counts the notes of the issue (any view\'s write)', async (
   await until(() => label() === 'Ask · 1 note')
   assert.deepEqual(o.buttons.find((b) => b.id === 'open-jira'), { id: 'open-jira', label: 'Open in Jira', icon: 'open-external', slot: 'icon' })
   await h.stop()
+})
+
+
+test('openIssue with from: every plugin of the caller chain is a source, and a newer mail of the thread adds them again', async () => {
+  const { ctx, call, h } = boot()
+  await h.pollNow('test')
+  // Inbox asked Gmail, which asked us: both are behind the content.
+  ctx.callerChain = ['bronos.inbox', 'bronos.gmail']
+  await call('openIssue', 'ABC-1', { from: FROM })
+  const o = ctx.overlays[0]
+  assert.deepEqual(o.sources.map((s) => s.ids), [['bronos.inbox', 'bronos.gmail']])
+  // The same thread again (updateFrom): its callers are sources before the new banner goes out.
+  o.connect(OWNER)
+  await until(() => kitView(o, 'c-owner').phase === 'ready')
+  ctx.callerChain = ['bronos.calendar', 'bronos.gmail']
+  await call('openIssue', 'ABC-1', { from: { ...FROM, why: 'Ann Smith moved it' } })
+  assert.deepEqual(o.sources.map((s) => s.ids), [['bronos.inbox', 'bronos.gmail'], ['bronos.calendar', 'bronos.gmail']])
+  const lastSources = o.calls.lastIndexOf('addSources')
+  assert.ok(lastSources >= 0 && o.calls.indexOf('post', lastSources) > lastSources, 'the banner update is posted after')
+  await until(() => kitView(o, 'c-owner').state.banner.why === 'Ann Smith moved it')
+  ctx.callerChain = undefined
+  await h.stop()
+})
+
+test('fromOption: line and paragraph separators and the Arabic letter mark are refused; only outer spaces are trimmed', () => {
+  for (const c of [0x2028, 0x2029, 0x061c]) assert.equal(svc.fromOption({ ...FROM, why: `Ann${String.fromCharCode(c)}commented` }, 'bronos.gmail'), null, c.toString(16))
+  assert.equal(svc.fromOption({ ...FROM, why: '  Ann  commented  ' }, 'bronos.gmail').why, 'Ann  commented')
 })

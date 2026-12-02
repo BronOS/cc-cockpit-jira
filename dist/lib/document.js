@@ -94,7 +94,9 @@ function issueDocument(o) {
 
   // Comments, oldest first; the new ones (others' since the mark) as the text marks them.
   const fresh = new Set(newEvents(issue, o.mark, o.lane === 'mentioned' ? 'any' : o.lane || 'any').map((e) => e.id))
+  const commentParts = []
   const comments = commentsOf(issue, raw).map((c) => {
+    commentParts.push(commentPart(c.id))
     const isNew = fresh.has(`c${c.id}`)
     const head = `<div class="card-header"><strong>${esc(c.by)}</strong> · ${esc(stamp(c.at))}${isNew ? ' · <span class="lozenge">new</span>' : ''}</div>`
     return `<div class="card${isNew ? ' new' : ''}"${partAttr(commentPart(c.id))}>${head}\n${render(c.body) || '<p><em>(empty comment)</em></p>'}</div>`
@@ -105,11 +107,13 @@ function issueDocument(o) {
   const fixed = bytes(parts.join('\n')) + bytes(tail()) + 2000
   let room = maxBytes - fixed
   const kept = []
+  const keptParts = [] // the part names of the comment cards kept (the banner's See … can only point at those)
   for (let i = comments.length - 1; i >= 0; i--) {
     const b = bytes(comments[i]) + 1
     if (b > room) break
     room -= b
     kept.unshift(comments[i])
+    if (commentParts[i]) keptParts.unshift(commentParts[i])
   }
   const omitted = comments.length - kept.length
   if (comments.length) {
@@ -125,7 +129,7 @@ function issueDocument(o) {
   }
   const att = tail()
   if (att) parts.push(att)
-  return { html: parts.join('\n'), inlined, omittedComments: omitted, ...(o.aside ? { aside: issueDetails(issue, raw, o.lane, site) } : {}) }
+  return { html: parts.join('\n'), inlined, omittedComments: omitted, commentParts: keptParts, ...(o.aside ? { aside: issueDetails(issue, raw, o.lane, site) } : {}) }
 }
 
 /**
@@ -237,22 +241,28 @@ const MAIL_SLACK_MS = 120000
  * people. When nothing is New (the person saw it already, or the issue has no mark), the first comment at or
  * after the mail's time less MAIL_SLACK_MS, which the page outlines without calling it New.
  * @param {object} issue the kept issue (events)
- * @param {{ mark?: number, lane?: string, fromAt: number }} o `mark` as the document was drawn with
+ * A comment the document left out (the oldest give way past the size budget) is skipped: the first New entry that
+ * is in the document wins.
+ * @param {{ mark?: number, lane?: string, fromAt: number, shown?: Iterable<string> }} o `mark` as the document was
+ *   drawn with; `shown` the comment part names the document kept (issueDocument's `commentParts`; all when absent)
  */
 function seeTarget(issue, o) {
   const lane = o.lane === 'mentioned' ? 'any' : o.lane || 'any'
+  const shown = o.shown ? new Set(o.shown) : null
+  const inDoc = (part) => Boolean(part) && (!shown || shown.has(part))
   const fresh = newEvents(issue, o.mark, lane).slice().sort((a, b) => a.at - b.at)
-  if (fresh.length) {
-    const e = fresh[0]
-    const part = e.kind === 'comment' ? commentPart(e.id.slice(1)) : null
-    return part ? { kind: 'comment', part, isNew: true } : { kind: 'change', part: HEAD_PART, isNew: true }
+  for (const e of fresh) {
+    // A change or a mention is no card: the header card with the status and people is always there.
+    if (e.kind !== 'comment') return { kind: 'change', part: HEAD_PART, isNew: true }
+    const part = commentPart(e.id.slice(1))
+    if (inDoc(part)) return { kind: 'comment', part, isNew: true }
   }
   if (typeof o.fromAt !== 'number' || !Number.isFinite(o.fromAt)) return null
   const since = o.fromAt - MAIL_SLACK_MS
   const comments = (issue.events || []).filter((e) => e.kind === 'comment' && e.at >= since).sort((a, b) => a.at - b.at)
   for (const c of comments) {
     const part = commentPart(c.id.slice(1))
-    if (part) return { kind: 'comment', part, isNew: false }
+    if (inDoc(part)) return { kind: 'comment', part, isNew: false }
   }
   return null
 }

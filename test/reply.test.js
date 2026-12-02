@@ -618,3 +618,29 @@ test('a Reply draft opens the drawer on Reply; the header Ask toggles it on the 
   assert.match(page, /onOpenChange: \(open\) => \{\s*if \(open && tabs\.selected\(\) === 'reply'\) ccPanel\.post\(\{ type: 'replyOpen' \}\)/)
   assert.match(fs.readFileSync(path.join(__dirname, '../panels/issue.html'), 'utf8'), /<script src="bannerlogic.js" defer><\/script>\s*<script src="issue.js" defer>/)
 })
+
+
+test('a mail window keeps its New marks over a Post and its re-read, with markReadOnOpen on', async () => {
+  const { ctx, h } = boot({ project: { markReadOnOpen: true } })
+  await h.pollNow('test')
+  // Ann's comment unread, then the window opened from a mail: it is New there.
+  await ctx.callService('inbox-feed', 'act', ['ABC-1', 'markUnread'])
+  await ctx.callService('jira', 'openIssue', ['ABC-1', { from: { source: 'bronos.gmail', id: 'thread-1', why: 'Ann Smith commented', at: 1793524530000 } }])
+  const o = windowsOf(ctx).at(-1)
+  o.connect(OWNER)
+  await until(() => kitView(o, 'c-owner').phase === 'ready')
+  assert.match(kitView(o, 'c-owner').state.html, /card new/)
+  // Opening marked it read (the setting): the seen mark is past Ann's comment now.
+  await until(() => h.S.seen.marks['ABC-1'] >= 1793524500000)
+  const states = () => o.sent('c-owner').filter((m) => m.type === 'cc-kit.state' || (m.type === 'cc-kit.chunk' && m.i === m.n - 1)).length
+  const before = states()
+  o.send({ type: 'replyOpen' }, OWNER)
+  await until(() => replyOf(o) && replyOf(o).loaded)
+  edit(o, OWNER, 'On it')
+  post(o, OWNER, 'On it')
+  // The Post reads the issue again into the window: the New marks and See … are the ones it was first drawn with.
+  await until(() => states() > before)
+  assert.match(kitView(o, 'c-owner').state.html, /card new/)
+  assert.deepEqual(kitView(o, 'c-owner').state.banner.target, { kind: 'comment', part: 'comment-101', isNew: true })
+  await h.stop()
+})

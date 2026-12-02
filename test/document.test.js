@@ -199,3 +199,25 @@ test('banner: what the page draws from state.banner; a bad target has no link, a
   assert.equal(ageText(now + 5000, now), 'just now', 'a mail time a little ahead of this clock')
   assert.equal(ageText(undefined, now), '')
 })
+
+
+test('seeTarget: a New comment the document left out (past the size budget) is skipped for the next one shown', () => {
+  const raw = fixture('issue-ABC-1.json')
+  const issue = compact(raw, ME, 'full')
+  const H501 = 1793430000000
+  const mark = H501 + 1 // after Ann's change: only her comment c101 is New
+  // Both comments kept: the target is c101.
+  const full = issueDocument({ issue, raw, site: SITE, mark })
+  assert.deepEqual(full.commentParts, ['comment-100', 'comment-101'])
+  assert.equal(seeTarget(issue, { mark, fromAt: 0, shown: full.commentParts }).part, 'comment-101')
+  // c101 left out: no New entry is in the document, and the mail's-time fallback skips it too.
+  assert.equal(seeTarget(issue, { mark, fromAt: 1793524500000, shown: ['comment-100'] }), null)
+  // Two New comments, the first left out: the second one is the target.
+  const two = structuredClone(issue)
+  two.events.push({ id: 'c102', kind: 'comment', at: 1793524600000, by: 'Bob', byId: 'bob', mine: false, text: 'me too' })
+  assert.deepEqual(seeTarget(two, { mark, fromAt: 0, shown: ['comment-102'] }), { kind: 'comment', part: 'comment-102', isNew: true })
+  // A trimmed document reports only what it kept.
+  const small = issueDocument({ issue, raw, site: SITE, mark, maxBytes: Buffer.byteLength(full.html) - 20 })
+  assert.ok(small.omittedComments >= 1)
+  assert.deepEqual(small.commentParts, ['comment-100', 'comment-101'].slice(small.omittedComments))
+})

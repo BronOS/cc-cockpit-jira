@@ -276,7 +276,8 @@ function fakeCtx(opts = {}) {
         ctx.emitted.push({ service, event, data })
       },
       caller: () => ctx.callerId,
-      callers: () => (ctx.callerId ? [ctx.callerId] : []),
+      // The whole chain behind the live call (`ctx.callerChain` set by a test: a plugin calling for another).
+      callers: () => (ctx.callerId ? ctx.callerChain || [ctx.callerId] : []),
     },
     provided: {},
     emitted: [],
@@ -344,7 +345,9 @@ function fakeCtx(opts = {}) {
  * (no onConnect); `opts.oldApp`: 0.27.0 (no onAsk, no announce); `opts.overlayRefuse`: main refuses it.
  */
 function fakeOverlay(ctx, opts, spec, list) {
-  const o = { spec, posts: [], listeners: [], connects: [], disconnects: [], copies: new Map(), buttonHandlers: {}, buttons: spec.buttons || [], closed: false, focused: 0 }
+  // `calls`: the order the plugin used the handle in (addSources, onConnect, onMessage, post), whether or not a copy
+  // was there to receive a post.
+  const o = { spec, posts: [], calls: [], listeners: [], connects: [], disconnects: [], copies: new Map(), buttonHandlers: {}, buttons: spec.buttons || [], closed: false, focused: 0 }
   list.push(o)
   let close = null
   const result = opts.overlayRefuse ? Promise.reject(new Error(opts.overlayRefuse)) : new Promise((r) => (close = r))
@@ -368,13 +371,14 @@ function fakeOverlay(ctx, opts, spec, list) {
   const handle = {
     result,
     post(message, options) {
+      o.calls.push('post')
       if (JSON.stringify(message).length > 1040384) throw new RangeError('overlay message over 1,040,384 chars of JSON')
       if (o.closed) return
       const copy = options && options.copy
       if (copy !== undefined && !o.copies.has(copy)) return
       o.posts.push({ copy, message: structuredClone(message) })
     },
-    onMessage: (fn) => (o.listeners.push(fn), () => o.listeners.splice(o.listeners.indexOf(fn) >>> 0, 1)),
+    onMessage: (fn) => (o.calls.push('onMessage'), o.listeners.push(fn), () => o.listeners.splice(o.listeners.indexOf(fn) >>> 0, 1)),
     onButton: (id, fn) => ((o.buttonHandlers[id] = fn), () => {}),
     setButtons: (b) => (o.buttons = structuredClone(b)),
     onDiscuss: (fn) => ((o.discuss = fn), () => {}),
@@ -387,6 +391,7 @@ function fakeOverlay(ctx, opts, spec, list) {
   }
   if (!opts.noPerView) {
     handle.onConnect = (fn) => {
+      o.calls.push('onConnect')
       o.connects.push(fn)
       for (const f of o.copies.values()) fn(structuredClone(f))
       return () => {}
@@ -394,7 +399,7 @@ function fakeOverlay(ctx, opts, spec, list) {
     handle.onDisconnect = (fn) => (o.disconnects.push(fn), () => {})
     handle.hide = () => {}
     // Records each call with how many posts had gone out by then (provenance must come before the content).
-    handle.addSources = (ids) => (o.sources = o.sources || []).push({ ids: structuredClone(ids), postsBefore: o.posts.length })
+    handle.addSources = (ids) => (o.calls.push('addSources'), (o.sources = o.sources || []).push({ ids: structuredClone(ids), postsBefore: o.posts.length }))
   }
   if (!opts.oldApp && !opts.noPerView) {
     handle.onAsk = (fn) => ((o.ask = fn), () => {})

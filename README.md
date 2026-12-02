@@ -30,7 +30,9 @@ post it (see "Writing to Jira"). Nothing else is ever edited.
 - `ccc jira ...` from any tab of the project.
 - **For other plugins** (0.5.0): the `jira` service tells them an issue's status and shows the issue
   in their own views. The [Gmail plugin](https://github.com/BronOS/cc-cockpit-gmail) uses it for Jira
-  mail: hints for triage and the issue below the mail (see "The jira service").
+  mail: hints for triage, and (Gmail 0.10.0) opening a Jira mail as the issue's window (see "The jira service").
+  With an older Gmail (before 0.10.0) a Jira mail opens as Gmail's own window and no longer gets the issue beside
+  it: update Gmail with this Jira.
 
 ## Requirements
 

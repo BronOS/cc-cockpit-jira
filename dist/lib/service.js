@@ -43,14 +43,16 @@ const FROM_WHY_MAX = 120
 const FROM_SOURCE_MAX = 100
 // A plugin id: dot-separated lower-case words (`bronos.gmail`), as the app names a caller.
 const PLUGIN_ID = /^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/
-// Plain text on one line: no control characters (a newline included) and no bidi or invisible formatting, which
-// could make the banner read as something other than what it says.
-const NOT_PLAIN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/
+// Plain text on one line: no control characters (a newline included), no line or paragraph separator, and no bidi
+// or invisible formatting (the Arabic letter mark included), which could make the banner read as something other
+// than what it says.
+const NOT_PLAIN = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/
 
 /**
  * The `from` of an `openIssue` call: `{ source, id, why, at }` when every piece is right and `source` is the
- * calling plugin, else null (the caller's words: the window then opens as a plain one). Nothing is cut or
- * cleaned: a `why` over the limit is refused, so the banner never shows less than the caller meant.
+ * calling plugin, else null (the caller's words: the window then opens as a plain one). Nothing is cut: a `why` over
+ * the limit is refused, so the banner never shows less than the caller meant; only leading and trailing spaces are
+ * trimmed.
  * @param {unknown} value the caller's `from`
  * @param {string} caller the plugin the app names as the caller (`ctx.services.caller()`)
  */
