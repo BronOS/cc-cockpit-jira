@@ -1105,7 +1105,9 @@ var ccKit = (() => {
     };
     const hasNoteAt = (sel) => {
       if (!state || !sel || !Number.isInteger(sel.start) || !Number.isInteger(sel.end)) return false;
-      if (!opts.rendered) return state.notes.some((x) => x.quote === sel.quote && x.anchor && x.anchor.at === sel.start);
+      if (!opts.rendered) {
+        return state.notes.some((x) => x.quote === sel.quote && x.anchor && x.anchor.at === sel.start && x.anchor.length === sel.end - sel.start);
+      }
       const full = opts.rendered.text();
       return state.notes.some((x) => {
         const at = locate(full, x);
@@ -6827,6 +6829,7 @@ var ccKit = (() => {
     const el = h(doc, "div", { class: drawer ? "cc-kit-tabs cc-kit-drawer" : "cc-kit-tabs" }, bar, body);
     const buttons = /* @__PURE__ */ new Map();
     let current = null;
+    let chosen = null;
     let open = false;
     const select = (id, byUser = false) => {
       if (!buttons.has(id)) return;
@@ -6855,6 +6858,7 @@ var ccKit = (() => {
         b,
         "click",
         () => {
+          chosen = t.id;
           select(t.id, true);
           if (panel && typeof panel.post === "function") panel.post({ type: "cc-kit.tab", tab: t.id });
         },
@@ -6874,20 +6878,28 @@ var ccKit = (() => {
     } else {
       listen(back, "click", () => toggleClass(el, "cc-kit-tabs-open", false), offs);
     }
+    const openOn = (tab) => {
+      const id = typeof tab === "string" && buttons.has(tab) ? tab : chosen;
+      if (id && id !== current) select(id, false);
+      setOpen(true, false);
+    };
     container.appendChild(el);
     const first = typeof opts.selected === "string" && buttons.has(opts.selected) ? opts.selected : tabs.length ? tabs[0].id : null;
     if (first) select(first, false);
+    chosen = first;
     return {
       el,
       select: (id) => select(id, false),
       selected: () => current,
-      /** Drawer: opens on `tab` when it is one of the tabs, else on the current one. Without drawer mode: selects. */
+      /**
+       * Drawer: opens on `tab` when it is one of the tabs, else on the tab the person last chose. Without drawer mode:
+       * selects.
+       */
       open(tab) {
-        if (typeof tab === "string" && buttons.has(tab)) select(tab, false);
-        setOpen(true, false);
+        openOn(tab);
       },
       close: () => setOpen(false, false),
-      toggle: () => setOpen(!open, false),
+      toggle: () => open ? setOpen(false, false) : openOn(),
       isOpen: () => drawer ? open : true,
       /** A tab's label after mount ("Notes 2"); text only. */
       setLabel(id, label) {
