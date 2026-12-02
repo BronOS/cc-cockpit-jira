@@ -14,6 +14,9 @@ checked by the person by default (section "Writing to Jira"). Read-only before i
 0.9.0 (the Overlay foundation team run, 2026-11-26): the issue opens in its own window (a perView overlay
 drawn with cc-cockpit's overlay kit, vendored): notes, Ask and Reply in a side column; the reviewer and the
 reply page are gone; parts beside other plugins' windows; the `jira` service gains `openIssue` (still major 1).
+0.11.0 (the Mail window v2 team run, 2026-12-02, with Gmail 0.10.0 and cc-cockpit's header slots): a Jira mail opens the
+issue's window instead of a part beside the mail (`openIssue` with `from`, section "Opened from a mail"); the side
+column becomes the kit's drawer (Ask, Reply, Notes) opened by an Ask header button; the `mail` announce kind is gone.
 
 Prior art (port its decisions, not its user-specific text): the older cockpit's Jira connector,
 `~/Projects/claude-config/cockpit/connectors/jira.py` and `lib/jirasite.py` (REST v3, API token,
@@ -133,12 +136,19 @@ errors (auth, network) as a notice.
 
 - One perView overlay per issue (`panels/issue.html`, `kind: 'html'`, `size: 'large'`), started before the
   issue is read: `notes: { key: 'jira:<KEY>' }` (core keeps the notes, D14 keeps Ask sessions), type
-  `inbox-item { source: 'bronos.jira', id }`, one toolbar button "Open in Jira ↗". Drawn with the vendored
+  `inbox-item { source: 'bronos.jira', id }`, header buttons `ask` "Ask" (no slot; "Ask · N notes" from
+  `ctx.notes(key)`'s count, kept by `onChange` and `setButtons`) and `open-jira` (core icon `open-external`,
+  `slot: 'icon'`; an older app ignores `slot`). Drawn with the vendored
   kit (`vendor/cc-kit`, D9): the host's `makePage` sends each copy its own projection of one state
   (`{ key, summary, url, html, assets, reply }`, `reply` true only for a copy that may reply), chunked
   under the page message cap; the page's `ccKit.connect` draws the document, `mountNotes`,
-  `mountGlobalNote`, `mountAsk` and the side tabs (Ask, Reply; D7: the first tab is the last one used, a
-  draft opens Reply). Layout A: the document left, the side column right; no `innerHTML` anywhere.
+  `mountGlobalNote`, `mountAsk` and the side tabs as a drawer (0.11.0: closed at open, over the right edge, the
+  issue does not reflow; Ask, Reply, Notes, the note for Claude at the foot of Notes; the first tab is the last
+  one used, a draft opens the drawer on Reply). The Ask button calls the kit's `page.drawer(from, { toggle: true })`:
+  the clicking view's copies only. A read guest's drawer has Notes alone (read-only). The selection menu is the
+  kit's: Ask about this, Note (a box at the selection; the note highlighted), Discuss (the selection becomes a
+  note first unless one is there, then core's popover on New session); owner and write copies only. No
+  `innerHTML` anywhere.
 - Copies: `handle.onConnect(from)` with `from = { view, access, person?, copy }` filled by main. A copy
   with `access` owner or write (and writes on) gets the Reply form; a read guest's copy gets neither the
   tab nor any reply or draft message. A missing `from` is refused everywhere (no owner default).
@@ -156,9 +166,32 @@ errors (auth, network) as a notice.
   with a prompt that starts `About Jira <KEY>: <summary>` (never `/`, `!`, `#`, `&`) and carries the
   issue text, capped.
 
-## Parts (0.9.0, D13)
+## Opened from a mail (0.11.0)
 
-- `ctx.overlay.onAnnounce('mail' | 'event', fn)`: another plugin's window says what it shows, with refs.
+- `openIssue(key, { from })` (the service, below) with `from = { source, id, why, at }` checked by
+  `service.fromOption`: `source` a plugin id equal to `ctx.services.caller()` (else a plugin could put a window in
+  another plugin's item type), `id` 1-200 chars, `why` one line of plain text (no control, bidi or invisible
+  characters), at most 120 chars and refused past that (never cut), `at` a positive finite number. A bad `from`
+  is logged and ignored: the window opens as from a row.
+- The window's type is `inbox-item { source: from.source, id: from.id }`: the mail plugin's and Inbox's type buttons
+  act on the mail; `ownItem` is unchanged, so our Mark read / unread are not on it.
+- Provenance: `handle.addSources(ctx.services.callers())` (plus `from.source`) right after `start`, before any post.
+  The call is host-local, so main cannot see that Gmail asked; without it a guest shown Jira but not Gmail would read
+  Gmail's line. An app without `addSources` gets no banner.
+- An open window: the overlay type is fixed at open, so a `from` naming another item (a row's window, another
+  thread) ends that window and starts a new one (`forms` keeps a Reply draft); the same item focuses it and
+  `updateFrom` re-sends the state with the new banner; a plain open (no `from`) focuses it and keeps the banner.
+- New marks: `win.mark` is fixed at the first successful read (markReadOnOpen and a Post move the seen mark later).
+  A window opened from a mail for an issue with no mark uses `Infinity` (nothing New: `newEvents` would call every
+  comment new). The document and `readableText` use the same mark.
+- The banner is `state.banner = { why, at, target }`, null without `from`. `document.seeTarget`: the first New event
+  (a comment: its card, `data-part="comment-<id>"`; a change or a mention: the header card, `data-part="issue-head"`),
+  else the first comment at or after `at` less 2 minutes (`isNew: false`), else null. The kit keeps `data-part` names.
+- Ask and Discuss text start with `Opened from a mail: <why>` (`readable.mailLine`).
+
+## Parts (0.9.0)
+
+- `ctx.overlay.onAnnounce('event', fn)` (0.11.0 dropped `mail`): another plugin's window says what it shows, with refs.
   At most 20 refs of at most 200 chars are looked at; the first that is an issue key (`issueKey`) of a
   known project (`mentionProjects`, the projects of the lanes' issues, the cached issues) gets
   `ctx.overlay.part(overlay.id, { file: 'panels/part.html', title: 'Jira <KEY>' })`. Our own windows
@@ -208,14 +241,15 @@ errors (auth, network) as a notice.
 - `ccc jira show`, Discuss, New session and triage keep the plain text (`readableText`,
   `triageText`).
 
-## The jira service (major 1: 0.5.0; `openIssue` since 0.9.0)
+## The jira service (major 1: 0.5.0; `openIssue` since 0.9.0, its `from` since 0.11.0)
 
 `ctx.services.provide('jira', { site, issue, document, openIssue })` in activate. The first consumer is
 bronos.gmail (Jira mail: triage hints, the issue below the mail); any plugin of the project can
 use it. A call is a plain call inside the plugin host (`ccc guide api`, services: no rate, size or
 time limit from the app), so this plugin checks and caps its callers itself (`lib/service.js`):
 
-- `site()` -> `{ ready, site, senders, account }` (`account` `{ accountId, displayName }` once a
+- `site()` -> `{ ready, openFrom, site, senders, account }` (`openFrom: true` since 0.11.0, so a caller tells this Jira from
+  an older one, which ignores `from`; `account` `{ accountId, displayName }` once a
   poll or a lookup read `myself`, else null; not configured: `ready: false`, `senders: []`,
   `error`). Never rejects; reads nothing from Jira.
 - `issue(key, { maxAgeMs? })` -> `{ key, summary, status, category, done, priority, type,
@@ -247,7 +281,9 @@ time limit from the app), so this plugin checks and caps its callers itself (`li
   declares `jira: 1`, and a major 2 would make the app refuse it (`version-mismatch`). `openIssue` is optional:
   a service handle answers every method name, so `typeof` cannot tell; a Jira plugin before 0.9.0 refuses the call
   with `service "jira" (plugin bronos.jira) has no method "openIssue"`, which the caller takes as absent (Gmail
-  and Calendar then open the issue's browse URL).
+  and Calendar then open the issue's browse URL). `from` (0.11.0, section "Opened from a mail") -> `{ opened: true,
+  from: true }` when taken. Windows opened for a caller count against this plugin's overlay limits (3 open, 10
+  started a minute); a refusal rejects and Gmail opens its own window.
 - Not configured: `issue`, `document` and `openIssue` reject with `jira: the Jira plugin is not configured in
   this project (<missing fields>)`.
 

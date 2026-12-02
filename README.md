@@ -16,13 +16,17 @@ post it (see "Writing to Jira"). Nothing else is ever edited.
 - **Triage**: each lane is sorted by priority (urgent, action, fyi, noise), then the newest
   activity. Simple cases are decided by the plugin's own hints (Done is noise, an unread High
   issue is urgent, ...); the rest is judged by Jev through jev-triage.
-- **The issue window** (0.9.0): click a row and the issue opens in its own window as a styled page
-  (description, comments, attachments with their images), with a side column: **Ask** (questions about
-  the issue, answered beside it), **Reply** (a comment and/or a status change) and your notes on
-  selected text. **Discuss with Claude** in its toolbar sends the issue to the Claude tab you are looking
-  at. `ccc jira update` drafts a reply for you to post (the `writes` setting).
-- **Parts** (0.9.0): a mail or calendar window that names one of your projects' issues (Gmail's Jira
-  mail) shows a small card of the issue beside it, with **Open issue**.
+- **The issue window** (0.9.0; 0.11.0 drawer): click a row and the issue opens in its own window as a styled page
+  (description, comments, attachments with their images). **Ask** in the header opens a drawer over the right
+  edge: **Ask** (questions about the issue), **Reply** (a comment and/or a status change) and **Notes** (your notes
+  on selected text, highlighted in the issue). Select text for Ask about this, Note or Discuss.
+  **Discuss with Claude** in the header sends the issue to a Claude tab. `ccc jira update` drafts a reply for
+  you to post (the `writes` setting).
+- **Jira mail** (0.11.0, with Gmail 0.10.0): a Jira notification mail opened from Inbox opens the issue itself,
+  with a line on top saying what the mail was about and a link to that comment or change; **The mail** in the
+  header shows the mail instead, and the mail's ✓ marks it read.
+- **Parts** (0.9.0): a calendar window that names one of your projects' issues shows a small card of the issue
+  beside it, with **Open issue**. (A mail no longer gets one: it opens the issue, above.)
 - `ccc jira ...` from any tab of the project.
 - **For other plugins** (0.5.0): the `jira` service tells them an issue's status and shows the issue
   in their own views. The [Gmail plugin](https://github.com/BronOS/cc-cockpit-gmail) uses it for Jira
@@ -34,7 +38,8 @@ post it (see "Writing to Jira"). Nothing else is ever edited.
   app tells the plugin which screen and which person each copy of the window is). What the window has,
   by app:
   - 0.28.0 or later: the styled issue with its images, notes, Ask, Reply, Discuss, and parts beside
-    other plugins' windows;
+    other plugins' windows (an app before the header slots shows the header buttons with their labels, in the
+    older order);
   - 0.27.x: the styled issue, Reply and Discuss; no notes, no Ask, no parts (`ccc jira status` says so);
   - older: an issue does not open (fail closed: the panel says which version it needs). Use Jira 0.8.0
     there.
@@ -138,11 +143,25 @@ guest sees only that the issue could not be loaded), which reads it again in the
 error shows in the panel too. An issue that was never shown stays unread.
 
 One window per issue: opening it again brings it to the front. With web access the window is on every
-screen that shows the project, each with its own copy (the side tab you last used, your scroll); links
+screen that shows the project, each with its own copy (the drawer tab you last used, your scroll); links
 and **Open in Jira ↗** open on the screen you clicked on. Notes are kept by cc-cockpit per issue
-(`jira:<KEY>`), so they are there the next time you open it. **Ask** answers questions about the issue
-in the column beside it; an answer is never put into Reply. On an older app without notes or Ask the
-window has Reply and the page only.
+(`jira:<KEY>`), so they are there the next time you open it; the header's **Ask** shows how many there are
+("Ask · 2 notes"). The drawer is closed when the window opens, and **Ask** opens or closes it on the screen
+you clicked on; Esc closes the whole window. **Ask** answers questions about the issue; an answer is never put
+into Reply. On an older app without notes or Ask the window has Reply and the page only.
+
+### Opened from a mail (0.11.0)
+
+The Gmail plugin opens a Jira mail as the issue (the `jira` service's `openIssue` with `from`). The window
+belongs to the mail's Inbox item, so the header has Gmail's ✓ (mark read, which closes the window) and
+Inbox's Done, and **The mail** to swap to the mail; Jira's own Mark read is not there (the item is the
+mail). A line on top says what the mail was about ("The mail was about: Ann commented · 2 h ago · See the
+comment ↓"); See … scrolls to the first entry that is new to you and outlines it (a status or assignee change
+points at the issue's header), or, when you saw it already, to the comment from the mail's time. An issue
+outside your lanes has no seen mark: nothing is marked new there. Ask and Discuss start with what the mail was
+about. A mail replaces a window of the issue that belongs to another item (opened from your row or from another
+mail; a Reply draft is kept); opening the issue from your row while the mail's window is open brings that
+window to the front. Guests see this window only when both plugins are shown to them.
 
 The page is built by the plugin from Jira's document format, never from Jira's own HTML: every text
 is escaped, links keep only `http(s)` and `mailto` addresses, and no picture is loaded from the
@@ -236,10 +255,10 @@ is async, takes and returns plain data, and rejects with `jira: <why>` (never a 
 
 | Method | Answers |
 |---|---|
-| `site()` | `{ ready, site, senders, account }`: the configured site, the addresses its notification mails come from (`mailSenders`, else `jira@<site host>`), and your account `{ accountId, displayName }` once a poll knows it (else null). Not configured: `ready: false` and `error`. Never rejects. |
+| `site()` | `{ ready, openFrom, site, senders, account }` (`openFrom: true` since 0.11.0: `openIssue` takes `from`): the configured site, the addresses its notification mails come from (`mailSenders`, else `jira@<site host>`), and your account `{ accountId, displayName }` once a poll knows it (else null). Not configured: `ready: false` and `error`. Never rejects. |
 | `issue(key, { maxAgeMs? })` | `{ key, summary, status, category, done, priority, type, assignee, mine, lane, url, updatedAt, source, at }`: `category` is Jira's status category (`new`, `indeterminate`, `done`), `mine` whether you are the assignee, `lane` the panel lane or null, `source` `poll` or `fetch`. From the last poll when it is at most `maxAgeMs` old (default 5 min, 15 s to 1 h), else from a cache of earlier answers, else one small read of the issue's header fields. |
 | `document(key, { maxHtmlBytes?, maxImages?, maxImageChars?, waitMs? })` | `{ key, title, url, html, aside, assets }`: the issue as a styled document (the HTML body, the details column, the pictures as assets `{ id, name, mime, dataUrl }`), read fresh (the cached copy, with `stale`, when Jira cannot be reached). The options can only lower this plugin's own limits (2,000,000 bytes, 15 pictures, 7.5 MiB, 10 s), for a plugin that shows the issue beside its own content. It does not mark the issue read. |
-| `openIssue(key, { reply? })` (0.9.0) | `{ opened: true }`: the issue's window, as a row click opens it (brought to the front when open); `reply: true` opens it on Reply when writing is on. For a plugin's own "Open issue" (a Jira mail in Gmail). Optional: the service is still major 1, and a Jira plugin before 0.9.0 refuses the call with `service "jira" (plugin bronos.jira) has no method "openIssue"`, which a caller takes as "not there" (open the issue's page instead). |
+| `openIssue(key, { reply? })` (0.9.0) | `{ opened: true }`: the issue's window, as a row click opens it (brought to the front when open); `reply: true` opens it on Reply when writing is on. For a plugin's own "Open issue" (a Jira mail in Gmail). Optional: the service is still major 1, and a Jira plugin before 0.9.0 refuses the call with `service "jira" (plugin bronos.jira) has no method "openIssue"`, which a caller takes as "not there" (open the issue's page instead). `from` (0.11.0): `{ source, id, why, at }`, the mail the window is for: `source` your plugin id (it must be the caller), `id` your feed item id (1-200 characters), `why` one line of plain text, at most 120 characters (a longer one is refused, never cut), `at` the mail's time in ms. The window then has the `inbox-item` type `{ source, id }` and the banner, and the answer is `{ opened: true, from: true }`; a `from` with anything wrong is ignored (a plain window, `{ opened: true }`). Windows opened for you count against this plugin's overlay limits (3 open, 10 started a minute): a refusal rejects, so open your own window then. |
 
 `key` must look like `ABC-123` (letters, digits and `_`, a dash, a number; at most 64 characters), so
 nothing else reaches a Jira URL. The service protects Jira from a busy caller: lookups that need Jira
@@ -295,8 +314,8 @@ of our issues gets none.
 
 ## Parts
 
-Another plugin's window can tell the app what it shows (cc-cockpit 0.28.0: a mail, a calendar event,
-with the references it found). When one names an issue key of a project this plugin knows (the
+Another plugin's window can tell the app what it shows (cc-cockpit 0.28.0: a calendar event, with the
+references it found; a mail's announcement draws nothing since 0.11.0, the mail opens the issue instead). When one names an issue key of a project this plugin knows (the
 `mentionProjects` setting, the projects of the issues in your lanes, issues it has read), a small card of
 that issue sits beside their page: key, summary, status, priority, type, assignee, **Open in Jira ↗** and
 **Open issue** (yours only: it opens the issue window). A part never writes. Discuss and Ask in it take

@@ -611,7 +611,7 @@ test('an older app (services without useAll or emit) still activates, provides a
 // method" refusal, and every consumer (Gmail, Calendar, Autopilot) declares jira 1, which a major 2 would refuse.
 test('the manifest provides jira 1 and inbox-feed 2 at 0.9.0', () => {
   const m = require('../plugin.json')
-  assert.equal(m.version, '0.10.0')
+  assert.equal(m.version, '0.11.0')
   assert.deepEqual(m.services.provides, { jira: 1, 'inbox-feed': 2 })
 })
 
