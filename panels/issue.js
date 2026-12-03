@@ -51,6 +51,7 @@ function reset() {
   main.replaceChildren()
   side.replaceChildren()
   side.hidden = true
+  $('app').classList.remove('drawer-open')
 }
 
 ccKit.connect({
@@ -139,7 +140,8 @@ function draw(s) {
   let ask = null
   if (canWrite) {
     const pane = el('div')
-    ask = ccKit.mountAsk(pane, { about: `About: ${s.key || 'this issue'}`, canContinue: init.access === 'owner' })
+    // `word`: the kit's Ask says "Ask about this issue" (an older kit ignores it and says "document").
+    ask = ccKit.mountAsk(pane, { about: `About: ${s.key || 'this issue'}`, word: 'issue', canContinue: init.access === 'owner' })
     mounted.push(ask)
     if (ask.el) list.push({ id: 'ask', label: 'Ask', panel: pane })
   }
@@ -175,6 +177,8 @@ function draw(s) {
         if (id === 'reply' && tabs && tabs.isOpen()) ccPanel.post({ type: 'replyOpen' })
       },
       onOpenChange: (open) => {
+        // The open drawer pushes the issue over (the page's CSS makes room beside it) instead of covering it.
+        $('app').classList.toggle('drawer-open', open)
         if (open && tabs.selected() === 'reply') ccPanel.post({ type: 'replyOpen' })
       },
     })
@@ -223,30 +227,23 @@ function buildReply(pane, s) {
   r.loading = el('p', { class: 'muted' }, 'Reading the issue…')
   r.failed = el('p', { class: 'line error', hidden: '' })
   r.retry = el('button', { type: 'button', hidden: '' }, 'Try again')
-  r.status = el('span', { class: 'lozenge' })
   r.marker = el('p', { class: 'marker', hidden: '' })
   r.asked = el('p', { class: 'line info', hidden: '' })
   r.message = el('p', { class: 'line', hidden: '' })
   r.steps = el('ul', { class: 'steps', hidden: '' })
   r.move = el('select', { id: 'move' })
-  r.openJira = el('button', { type: 'button', class: 'link' }, 'open it in Jira')
-  r.needsFields = el('span', { class: 'help', hidden: '' }, 'A move marked "needs fields" asks for more than a status (a resolution, a field): ', r.openJira, '.')
-  r.noMoves = el('span', { class: 'help', hidden: '' }, 'No status change is possible from here.')
-  r.comment = el('textarea', { id: 'comment', class: 'reply', spellcheck: 'true', placeholder: 'Plain text. A blank line starts a new paragraph.' })
-  r.count = el('span', { class: 'count' })
-  r.send = el('button', { type: 'button', class: 'primary', disabled: '' }, 'Post comment')
-  r.form = el(
-    'div',
-    { hidden: '' },
-    el('div', { class: 'head' }, el('span', { class: 'muted' }, s.key || ''), r.status),
-    r.marker,
-    r.asked,
-    r.message,
-    r.steps,
-    el('div', { class: 'field' }, el('label', { for: 'move' }, 'Move to'), r.move, r.needsFields, r.noMoves),
-    el('div', { class: 'field' }, el('label', { for: 'comment' }, 'Comment'), r.comment, el('span', { class: 'help' }, 'Plain text: a blank line starts a paragraph, no formatting and no mentions. ', r.count)),
-    el('div', { class: 'actions' }, r.send)
-  )
+  r.openJira = el('button', { type: 'button', class: 'link' }, 'open in Jira')
+  r.needsFields = el('p', { class: 'help', hidden: '' }, 'A status marked "needs fields" asks for more: ', r.openJira, '.')
+  r.comment = el('textarea', { id: 'comment', class: 'reply', rows: '7', spellcheck: 'true', placeholder: 'Write a comment…', 'aria-label': `Comment on ${s.key || 'the issue'}` })
+  // The count shows only near the limit (plain text, 32,000 characters): a number on every key is noise.
+  r.count = el('p', { class: 'count', hidden: '' })
+  r.send = el('button', { type: 'button', class: 'primary', disabled: '' }, 'Comment')
+  r.statusRow = el('div', { class: 'reply-row' }, el('label', { for: 'move' }, 'Status'), r.move)
+  // As the mock-up's Reply: "Comment on KEY", the field, Status below it, and the one button pinned at the foot.
+  r.body = el('div', { class: 'reply-body' }, el('p', { class: 'reply-label' }, `Comment on ${s.key || 'the issue'}`), r.marker, r.asked, r.message, r.steps, r.comment, r.count, r.statusRow, r.needsFields)
+  r.foot = el('div', { class: 'reply-foot' }, r.send)
+  r.form = el('div', { class: 'reply-form', hidden: '' }, r.body, r.foot)
+  pane.classList.add('reply-pane')
   pane.append(r.loading, r.failed, r.retry, r.form)
   r.max = REPLY_MAX_COMMENT
   r.busy = false
@@ -270,9 +267,10 @@ function buildReply(pane, s) {
   return r
 }
 
-function drawTransitions(r, list, keep) {
+function drawTransitions(r, list, keep, status) {
   r.transitions = Array.isArray(list) ? list : []
-  const keepOpt = el('option', { value: '' }, 'Keep status')
+  // The first choice is the status the issue has (kept); the others are where a transition goes.
+  const keepOpt = el('option', { value: '' }, status || 'Keep status')
   r.move.replaceChildren(keepOpt)
   for (const t of r.transitions) {
     const o = moveOption(t)
@@ -282,7 +280,7 @@ function drawTransitions(r, list, keep) {
   }
   r.move.value = keepChoice(r.transitions, keep)
   r.needsFields.hidden = !r.transitions.some((t) => !t.enabled)
-  r.noMoves.hidden = r.transitions.some((t) => t.enabled)
+  r.statusRow.hidden = !r.transitions.length
 }
 
 function drawSteps(r, steps) {
@@ -299,6 +297,7 @@ function refresh(r) {
   const n = commentLength(r.comment.value)
   r.count.textContent = `${n.toLocaleString('en-US')} / ${r.max.toLocaleString('en-US')}`
   r.count.classList.toggle('over', n > r.max)
+  r.count.hidden = n < r.max * 0.9
   const a = replyAction(r.comment.value, r.move.value)
   r.send.textContent = a.label
   r.send.disabled = a.disabled || r.busy
@@ -319,10 +318,8 @@ function drawReply(m) {
   r.failed.hidden = true
   r.retry.hidden = true
   r.form.hidden = false
-  r.status.textContent = m.status || ''
-  r.status.className = `lozenge${m.tone && m.tone !== 'neutral' ? ` lozenge-${m.tone}` : ''}`
   const f = replyFields(m)
-  drawTransitions(r, m.transitions, f ? f.transitionId : r.move.value)
+  drawTransitions(r, m.transitions, f ? f.transitionId : r.move.value, typeof m.status === 'string' ? m.status : '')
   if (f && r.comment.value !== f.comment) r.comment.value = f.comment
   // "✎ Draft from Claude": a framed line with a bold word, set as text.
   r.marker.replaceChildren()

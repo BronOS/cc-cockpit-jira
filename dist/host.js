@@ -508,9 +508,15 @@ function start(ctx, io = {}) {
   }
 
   /** The header's Ask button: its label carries the overlay's note count (the drawer holds the notes). */
-  function windowButtons(notes) {
-    const ask = notes > 0 ? `Ask · ${notes} note${notes === 1 ? '' : 's'}` : 'Ask'
+  /**
+   * The header's buttons. A window opened from a mail starts with its half of the issue / mail switch: "◆ Issue KEY",
+   * pressed (this side shows; a press does nothing), beside the mail plugin's "✉ The mail" type button, which the
+   * app draws as one two-part control (an app without `pressed` shows a plain button and ignores the key).
+   */
+  function windowButtons(notes, key = '', fromMail = false) {
+    const ask = notes > 0 ? `✦ Ask · ${notes} note${notes === 1 ? '' : 's'}` : '✦ Ask'
     return [
+      ...(fromMail && key ? [{ id: 'show-issue', label: `◆ Issue ${key}`, slot: 'start', pressed: true }] : []),
       { id: 'ask', label: ask },
       // A core icon name: an older app shows it in today's order (it ignores `slot`).
       { id: 'open-jira', label: 'Open in Jira', icon: 'open-external', slot: 'icon' },
@@ -555,20 +561,18 @@ function start(ctx, io = {}) {
 
   /** The overlay and its page helper; throws when the app refused `start` itself or is too old for copies. */
   function startWindow(key, from = null, sources = null, keep = false) {
-    const row = rowOf(key)
-    const summary = row ? row.issue.summary : ''
-    // The overlay API cannot retitle an open overlay: with no cached summary the title is the bare key.
     const handle = ctx.overlay.start({
       kind: 'html',
       file: 'panels/issue.html',
-      title: summary ? `${key}: ${cut(oneLine(summary), 80)}` : key,
+      // The source, as the mock-up's header says it: the issue itself is named in the page (key above its title).
+      title: '◆ Jira',
       size: 'large',
       // Opened from a mail: the mail plugin's item (its Mark read and Inbox's Done act on the mail); our own item
       // buttons do not show on it (ownItem: the item is not ours).
       type: from ? { name: 'inbox-item', data: { source: from.source, id: from.id } } : overlayType(key, keep),
       // Core's notes and Ask (app 0.28.0); an older app ignores the key and the page goes without them.
       notes: { key: `jira:${key}` },
-      buttons: windowButtons(0),
+      buttons: windowButtons(0, key, Boolean(from)),
     })
     if (typeof handle.onConnect !== 'function') {
       // An app before overlays in every view (0.27.0) names no copy and no access: fail closed, nothing shown.
@@ -596,6 +600,8 @@ function start(ctx, io = {}) {
     handle.onConnect((from) => onCopy(win, from))
     if (typeof handle.onButton === 'function') {
       handle.onButton('open-jira', (from) => openFor(browseUrl(cfg().site, key), from))
+      // The pressed half of the issue / mail switch: the issue is what shows, so a press changes nothing.
+      handle.onButton('show-issue', () => {})
       // Ask opens or closes the drawer in the clicking view only (its copies), on the tab used last; a read guest's
       // page has only Notes there.
       handle.onButton('ask', (from) => {
@@ -649,7 +655,7 @@ function start(ctx, io = {}) {
       if (c === shown) return
       shown = c
       try {
-        win.handle.setButtons(windowButtons(c))
+        win.handle.setButtons(windowButtons(c, win.key, Boolean(win.from)))
       } catch {}
     }
     const off = notes.onChange(() => void count())

@@ -268,7 +268,7 @@ test('the window look: the person\'s own comments and fields read You; Sprint wh
   assert.equal(issue.sprint, 'Sprint 48')
   const now = issue.events.at(-1).at + 2 * 3600000
   const d = issueDocument({ issue, raw, site: SITE, mark: Infinity, window: true, me: ME, now })
-  assert.match(d.head, /<span>Assignee <strong>You<\/strong><\/span><span>Reporter Ann Smith<\/span><span>Sprint Sprint 48<\/span><details>/)
+  assert.match(d.head, /<span>Assignee <strong>You<\/strong><\/span><span>Reporter Ann Smith<\/span><span>Sprint 48<\/span><details>/)
   assert.match(d.html, /<div data-part="comment-100"><span data-part="avatar-\d">Y<\/span><div><p class="meta"><strong>You<\/strong> · /)
   assert.match(d.html, /<strong>Ann Smith<\/strong> · 2h ago<\/p>/)
   // Nobody's id given: names as Jira has them.

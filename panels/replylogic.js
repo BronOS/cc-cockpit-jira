@@ -25,19 +25,20 @@ function replyAction(comment, transitionId) {
   const c = typeof comment === 'string' && comment.trim() !== ''
   const t = typeof transitionId === 'string' && transitionId !== ''
   const tooLong = commentLength(comment) > REPLY_MAX_COMMENT
-  if (c && t) return { label: 'Post and move', disabled: tooLong, what: 'both' }
-  if (c) return { label: 'Post comment', disabled: tooLong, what: 'comment' }
+  if (c && t) return { label: 'Comment and move', disabled: tooLong, what: 'both' }
+  if (c) return { label: 'Comment', disabled: tooLong, what: 'comment' }
   if (t) return { label: 'Move', disabled: false, what: 'move' }
-  return { label: 'Post comment', disabled: true, what: 'none' }
+  return { label: 'Comment', disabled: true, what: 'none' }
 }
 
 /**
- * A transition as a "Move to" option: its name, the target status when it differs from the name, and
- * why it is disabled. `{ value, text, disabled }`.
+ * A transition as a Status option: the status it goes to (the mock-up lists statuses), the transition's own name
+ * after it when that says something else, and why it is disabled. `{ value, text, disabled }`.
  */
 function moveOption(t) {
-  const to = t.to && String(t.to).toLowerCase() !== String(t.name).toLowerCase() ? ` (to ${t.to})` : ''
-  return { value: t.id, text: `${t.name}${to}${t.enabled ? '' : ` — ${t.why || 'not possible'}`}`, disabled: !t.enabled }
+  const to = t.to ? String(t.to) : String(t.name)
+  const name = t.to && String(t.to).toLowerCase() !== String(t.name).toLowerCase() ? ` (${t.name})` : ''
+  return { value: t.id, text: `${to}${name}${t.enabled ? '' : ` — ${t.why || 'not possible'}`}`, disabled: !t.enabled }
 }
 
 /** The choice to keep after the list was read again: the same id while it is still enabled, else Keep status (''). */

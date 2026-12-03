@@ -439,14 +439,16 @@ test('the Ask button counts the notes of the issue (any view\'s write)', async (
   await call('openIssue', 'ABC-1', { from: FROM })
   const o = ctx.overlays[0]
   const label = () => o.buttons.find((b) => b.id === 'ask').label
-  assert.equal(label(), 'Ask')
+  assert.equal(label(), '✦ Ask')
   const notes = ctx.notes('jira:ABC-1')
   const a = await notes.add({ quote: 'q', text: '' })
-  await until(() => label() === 'Ask · 1 note')
+  await until(() => label() === '✦ Ask · 1 note')
   await notes.add({ quote: 'r', text: 'x' })
-  await until(() => label() === 'Ask · 2 notes')
+  await until(() => label() === '✦ Ask · 2 notes')
   await notes.remove(a.id)
-  await until(() => label() === 'Ask · 1 note')
+  await until(() => label() === '✦ Ask · 1 note')
+  // Opened from a mail: the issue half of the issue / mail switch leads, pressed, and stays over every update.
+  assert.deepEqual(o.buttons[0], { id: 'show-issue', label: '◆ Issue ABC-1', slot: 'start', pressed: true })
   assert.deepEqual(o.buttons.find((b) => b.id === 'open-jira'), { id: 'open-jira', label: 'Open in Jira', icon: 'open-external', slot: 'icon' })
   await h.stop()
 })

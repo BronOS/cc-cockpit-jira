@@ -152,12 +152,12 @@ test('Open: the window starts at once (type, notes key, Open in Jira), then ever
   const o = await openWindow(ctx, 'ABC-1', OWNER, READER)
   assert.equal(readsAtStart, 0, 'the window was asked for before the issue was read')
   assert.equal(o.spec.file, 'panels/issue.html')
-  assert.equal(o.spec.title, 'ABC-1: Checkout fails for EU cards')
+  assert.equal(o.spec.title, '◆ Jira', 'the source in the header; the issue is named in the page')
   assert.deepEqual(o.spec.type, { name: 'inbox-item', data: { source: 'bronos.jira', id: 'ABC-1' } })
   assert.deepEqual(o.spec.notes, { key: 'jira:ABC-1' })
   // Ask (labelled, opens the drawer) and ↗ as a core icon in the header's icon group.
   assert.deepEqual(o.spec.buttons, [
-    { id: 'ask', label: 'Ask' },
+    { id: 'ask', label: '✦ Ask' },
     { id: 'open-jira', label: 'Open in Jira', icon: 'open-external', slot: 'icon' },
   ])
   assert.equal(o.spec.ready, undefined, 'the kit page shows its own loading state')
@@ -324,10 +324,11 @@ test('an app before overlays in every view (no onConnect): fail closed, nothing 
   await h.stop()
 })
 
-test('the window of an issue not in the cached rows has the bare key as title, with no dangling colon', async () => {
+test('the window of an issue not in the cached rows has the same title (the source), no switch half', async () => {
   const { ctx, h } = boot()
   await ctx.sendPanel({ type: 'open', key: 'ABC-1' })
-  assert.equal(ctx.overlays[0].spec.title, 'ABC-1')
+  assert.equal(ctx.overlays[0].spec.title, '◆ Jira')
+  assert.ok(!ctx.overlays[0].spec.buttons.some((b) => b.id === 'show-issue'), 'not opened from a mail: no issue / mail switch')
   await h.stop()
 })
 

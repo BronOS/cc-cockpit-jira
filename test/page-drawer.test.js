@@ -17,8 +17,10 @@ class Node {
     this.attrs = new Map()
     this.listeners = new Map()
     this.text = ''
+    this.value = '' // form fields (the Reply's textarea and select)
   }
   get firstChild() { return this.childNodes[0] || null }
+  get children() { return this.childNodes.filter((c) => c.nodeType === 1) }
   get id() { return this.attrs.get('id') || '' }
   get hidden() { return this.attrs.has('hidden') }
   set hidden(on) { if (on) this.attrs.set('hidden', ''); else this.attrs.delete('hidden') }
@@ -32,6 +34,7 @@ class Node {
       add: (n) => (this.className = [...names().filter((c) => c !== n), n].join(' ')),
       remove: (n) => (this.className = names().filter((c) => c !== n).join(' ')),
       contains: (n) => names().includes(n),
+      toggle: (n, on) => ((on === undefined ? !names().includes(n) : on) ? this.classList.add(n) : this.classList.remove(n)),
     }
   }
   setAttribute(k, v) { this.attrs.set(k, String(v)) }
@@ -76,6 +79,7 @@ function fakeDocument() {
   }
   doc.body = doc.createElement('body')
   const app = doc.createElement('div')
+  app.setAttribute('id', 'app')
   for (const id of ['main', 'side']) {
     const n = doc.createElement('div')
     n.setAttribute('id', id)
@@ -167,4 +171,38 @@ test('the mail banner sits between the issue head and its body', () => {
   const main = p.document.getElementById('main')
   assert.deepEqual(main.childNodes.map((n) => n.className), ['page-tools', 'doc doc-head', 'mail-banner', 'doc'])
   assert.match(main.childNodes[2].textContent, /The mail was about: Ann Smith commented/)
+})
+
+
+test('the open drawer pushes the issue column (a class the page CSS makes room with); closed, nothing moves', () => {
+  const p = loadPage()
+  p.kit.init({ access: 'owner', tab: 'ask', features: {} })
+  p.kit.state(STATE)
+  const app = p.document.getElementById('app')
+  assert.equal(app.classList.contains('drawer-open'), false)
+  p.kit.drawer({ toggle: true })
+  assert.equal(app.classList.contains('drawer-open'), true)
+  p.kit.state(STATE) // a redraw keeps it open, and the room for it
+  assert.equal(app.classList.contains('drawer-open'), true)
+  p.kit.drawer({ toggle: true })
+  assert.equal(app.classList.contains('drawer-open'), false)
+})
+
+test('Reply as the mock-up: "Comment on KEY", the field, Status (the issue\'s own first), the button at the foot', () => {
+  const p = loadPage()
+  p.kit.init({ access: 'owner', tab: 'reply', features: {} })
+  p.kit.state(STATE)
+  p.kit.message({ type: 'reply', v: 1, loaded: true, status: 'In Progress', transitions: [{ id: '31', name: 'Done', to: 'Done', enabled: true }, { id: '41', name: 'Resolve', to: 'Resolved', enabled: false, why: 'needs fields' }], comment: '', transitionId: '', marker: '', asked: '', edited: false, busy: false, max: 32000 })
+  const pane = [...p.document.getElementById('side').all()].find((n) => n.classList.contains('reply-pane'))
+  const form = [...pane.all()].find((n) => n.classList.contains('reply-form'))
+  assert.equal(form.hidden, false)
+  const [body, foot] = form.childNodes
+  assert.equal(body.className, 'reply-body')
+  assert.equal(foot.className, 'reply-foot')
+  const kids = body.childNodes.filter((n) => !n.hidden)
+  assert.deepEqual(kids.map((n) => n.tagName + (n.className ? '.' + n.className : '')), ['P.reply-label', 'TEXTAREA.reply', 'DIV.reply-row', 'P.help'])
+  assert.equal(kids[0].textContent, 'Comment on ABC-1')
+  const select = [...kids[2].all()].find((n) => n.tagName === 'SELECT')
+  assert.deepEqual(select.childNodes.map((o) => o.textContent), ['In Progress', 'Done', 'Resolved (Resolve) — needs fields'])
+  assert.equal(foot.childNodes[0].textContent, 'Comment')
 })

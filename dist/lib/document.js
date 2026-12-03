@@ -221,7 +221,8 @@ function windowHead(i, lane, more, me = '') {
   if (i.priority) meta.push(`<span>Priority <strong>${esc(i.priority)}</strong></span>`)
   meta.push(i.assignee ? `<span>Assignee <strong>${esc(you(i.assigneeId, i.assignee))}</strong></span>` : '<span>Unassigned</span>')
   if (i.reporter) meta.push(`<span>Reporter ${esc(you(i.reporterId, i.reporter))}</span>`)
-  if (i.sprint) meta.push(`<span>Sprint ${esc(i.sprint)}</span>`)
+  // "Sprint 48" whether the site names it "48" or "Sprint 48" (the word once).
+  if (i.sprint) meta.push(`<span>${/^sprint\b/i.test(i.sprint) ? '' : 'Sprint '}${esc(i.sprint)}</span>`)
   meta.push(`<details><summary>More details</summary>${more}</details>`)
   return `<div data-part="${HEAD_PART}"><p data-part="issue-key">${esc(i.key)}</p><h1>${esc(i.summary || '')}</h1>\n<div data-part="issue-meta">${meta.join('')}</div></div>`
 }

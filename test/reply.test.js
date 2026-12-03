@@ -615,7 +615,7 @@ test('a Reply draft opens the drawer on Reply; the header Ask toggles it on the 
   const page = fs.readFileSync(path.join(__dirname, '../panels/issue.js'), 'utf8')
   assert.match(page, /m\.type === 'select'\) \{[^}]*onDrawer\(m\)/)
   assert.match(page, /drawer: true,/)
-  assert.match(page, /onOpenChange: \(open\) => \{\s*if \(open && tabs\.selected\(\) === 'reply'\) ccPanel\.post\(\{ type: 'replyOpen' \}\)/)
+  assert.match(page, /onOpenChange: \(open\) => \{[^}]*?if \(open && tabs\.selected\(\) === 'reply'\) ccPanel\.post\(\{ type: 'replyOpen' \}\)/)
   assert.match(fs.readFileSync(path.join(__dirname, '../panels/issue.html'), 'utf8'), /<script src="bannerlogic.js" defer><\/script>\s*<script src="issue.js" defer>/)
 })
 
