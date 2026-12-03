@@ -17,8 +17,8 @@ post it (see "Writing to Jira"). Nothing else is ever edited.
   activity. Simple cases are decided by the plugin's own hints (Done is noise, an unread High
   issue is urgent, ...); the rest is judged by Jev through jev-triage.
 - **The issue window** (0.9.0; 0.11.0 drawer): click a row and the issue opens in its own window as a styled page
-  (description, comments, attachments with their images). **Ask** in the header opens a drawer over the right
-  edge: **Ask** (questions about the issue), **Reply** (a comment and/or a status change) and **Notes** (your notes
+  (description, comments, attachments with their images); the header names the source (◆ Jira) and the page the
+  issue. **✦ Ask** in the header opens a drawer at the right edge, which pushes the issue over: **Ask** (questions about the issue), **Reply** (a comment and/or a status change) and **Notes** (your notes
   on selected text, highlighted in the issue). Select text for Ask about this, Note or Discuss.
   **Discuss with Claude** in the header sends the issue to a Claude tab. `ccc jira update` drafts a reply for
   you to post (the `writes` setting).
@@ -196,12 +196,12 @@ transition's own screen fields).
 
 **The Reply tab** (0.9.0; 0.8.0 had a separate reply page). The issue window's side tab, opened by the
 row's **Reply** button (hover, like Discuss), by choosing the tab, and by `ccc jira update` in draft mode
-(a draft opens the window on Reply). It shows the current status, **Move to** (Keep status, then the
-moves Jira allows from this status, read fresh when the tab is first opened; one that needs fields,
-such as a resolution screen, is listed but disabled: open it in Jira) and the comment box. The comment
+(a draft opens the window on Reply). It shows "Comment on KEY", the comment box, then **Status** (the
+issue's own status first, then the statuses Jira allows a move to, read fresh when the tab is first
+opened; one that needs fields, such as a resolution screen, is listed but disabled: open it in Jira). The comment
 is plain text: a blank line starts a paragraph, a single line break stays a line break, nothing is
-formatting, no mentions, at most 32,000 characters. One button, its label from what you chose: **Post
-comment**, **Move**, or **Post and move**; disabled while nothing would happen. No keyboard shortcut
+formatting, no mentions, at most 32,000 characters. One button at the foot of the drawer, its label from what you chose: **Comment**,
+**Move**, or **Comment and move**; disabled while nothing would happen. No keyboard shortcut
 posts: the click is the decision.
 
 There is one reply per issue, kept by the plugin: closing the window (Esc) keeps it, and reopening the

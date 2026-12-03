@@ -136,7 +136,9 @@ errors (auth, network) as a notice.
 
 - One perView overlay per issue (`panels/issue.html`, `kind: 'html'`, `size: 'large'`), started before the
   issue is read: `notes: { key: 'jira:<KEY>' }` (core keeps the notes, D14 keeps Ask sessions), type
-  `inbox-item { source: 'bronos.jira', id }`, header buttons `ask` "Ask" (no slot; "Ask · N notes" from
+  `inbox-item { source: 'bronos.jira', id }`, title "◆ Jira" (the source; the page names the issue), header buttons: from a mail first `show-issue` "◆ Issue KEY"
+  (`slot: 'start'`, `pressed: true`, a press does nothing: the issue half of the issue / mail switch, beside Gmail's
+  "The mail"), then `ask` "✦ Ask" (no slot; "✦ Ask · N notes" from
   `ctx.notes(key)`'s count, kept by `onChange` and `setButtons`) and `open-jira` (core icon `open-external`,
   `slot: 'icon'`; an older app ignores `slot`). Its own item buttons (Mark read / unread, `overlayButtons`) are icons
   too (core `check`, `icons/mark-unread.svg` as Gmail's); Mark read answers `{ close: true }` after it worked unless
@@ -251,7 +253,12 @@ errors (auth, network) as a notice.
   small uppercase labels), comments as `div[data-part=comment-<id>]` rows with `span[data-part=avatar-<0..5>]`
   initials and `p.meta`, New ones `.new` with `span[data-part=new-tag]`. The kit keeps no new classes, so the
   page's CSS hangs on these `data-part` names. The service's `document()` for other plugins keeps the card layout.
-  Sprint is not on the meta line: it is a site-specific custom field the client does not read.
+  Sprint: the client looks up the site's Sprint field once (`/rest/api/3/field`, schema custom
+  `com.pyxis.greenhopper.jira:gh-sprint`; a failed lookup is tried again after 30 minutes) and adds it to the full
+  read's fields; `raw.sprint` is the active sprint's name (else the next, else the last), shown on the meta line.
+  Dates in the window are relative ("2h ago", "yesterday", "Nov 3"; `relTime`, the page banner's `ageText` says
+  the same), and the person's own comments, assignee and reporter read "You". The open drawer pushes the column
+  (`#app.drawer-open`, 396 px of room above 700 px wide).
 - `ccc jira show`, Discuss, New session and triage keep the plain text (`readableText`,
   `triageText`).
 
@@ -379,10 +386,10 @@ token if it found it); it keeps a prompt-injected Claude from writing to Jira un
 - Opened by the panel row's Reply button (hover, like Discuss), by choosing the tab, and by `ccc jira
   update` in draft mode (D7: a draft opens Reply). Not offered when `writes` is `off`. No toolbar Reply or
   send button any more: Post is in the tab.
-- Shows the current status (a lozenge), the "Move to" choice (Keep status first, then the enabled
-  transitions by name, with the target status when it differs from the name), and the comment box. One
-  button, its label from the choice: Post comment, Move, or Post and move; disabled while nothing would
-  happen. Ctrl/Cmd+Enter does not send: the click is the decision.
+- As the mail window mock-up's Reply: "Comment on KEY", the comment box, then Status (the issue's own status
+  first, meaning keep it, then each transition's target status, the transition's name after it when it says
+  something else), and one button pinned at the drawer's foot, its label from the choice: Comment, Move, or Comment
+  and move; disabled while nothing would happen. The count shows only past 90% of the limit. Ctrl/Cmd+Enter does not send: the click is the decision.
 - One form per issue, held by the host (at most 50, the oldest untouched one evicted), not by a page: kept
   over Esc and shown again when the issue is reopened. Synced to every owner and write copy: an `edit`
   from a copy sets the form (last write wins, a version `v` counts changes) and goes to the other copies;
