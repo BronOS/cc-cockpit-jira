@@ -267,7 +267,7 @@ function buildReply(pane, s) {
   r.move = el('select', { id: 'move' })
   r.openJira = el('button', { type: 'button', class: 'link' }, 'open in Jira')
   r.needsFields = el('p', { class: 'help', hidden: '' }, 'A status marked "needs fields" asks for more: ', r.openJira, '.')
-  r.comment = el('textarea', { id: 'comment', class: 'reply', rows: '7', spellcheck: 'true', placeholder: 'Write a comment…', 'aria-label': `Comment on ${s.key || 'the issue'}` })
+  r.comment = el('textarea', { id: 'comment', class: 'reply', spellcheck: 'true', placeholder: 'Write a comment…', 'aria-label': `Comment on ${s.key || 'the issue'}` })
   // The count shows only near the limit (plain text, 32,000 characters): a number on every key is noise.
   r.count = el('p', { class: 'count', hidden: '' })
   r.send = el('button', { type: 'button', class: 'primary', disabled: '' }, 'Comment')
