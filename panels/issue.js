@@ -44,12 +44,6 @@ function drawerState() {
   return tabs ? { open: tabs.isOpen(), tab: tabs.selected() } : null
 }
 
-/** The room the page's CSS makes beside an open drawer (#app.drawer-open). */
-function setPushed(open) {
-  const app = $('app')
-  if (app) app.classList[open ? 'add' : 'remove']('drawer-open')
-}
-
 function reset() {
   for (const m of mounted) m.destroy()
   mounted = []
@@ -58,7 +52,6 @@ function reset() {
   main.replaceChildren()
   side.replaceChildren()
   side.hidden = true
-  setPushed(false)
 }
 
 ccKit.connect({
@@ -165,14 +158,18 @@ function draw(s) {
   const notesLabel = () => (noteCount ? `Notes · ${noteCount}` : 'Notes')
   const notes = ccKit.mountNotes(notesPane, {
     canWrite,
+    // The mock-up's Notes: "select it in the issue", "A note on the whole issue…", and "You" on the viewer's own.
+    word: 'issue',
+    access: init.access,
+    ...(typeof init.person === 'string' ? { person: init.person } : {}),
     rendered: doc,
     onCount: (n) => {
       noteCount = n
       if (tabs) tabs.setLabel('notes', notesLabel())
     },
   })
-  const global = ccKit.mountGlobalNote(notesPane, { canWrite })
-  mounted.push(notes, global)
+  // No "+ Note for Claude" any more: the Notes' own field at the foot is the note on the whole issue (the mock-up).
+  mounted.push(notes)
   if (notes.el) list.push({ id: 'notes', label: notesLabel(), panel: notesPane })
   if (list.length) {
     side.hidden = false
@@ -188,8 +185,7 @@ function draw(s) {
         if (id === 'reply' && tabs && tabs.isOpen()) ccPanel.post({ type: 'replyOpen' })
       },
       onOpenChange: (open) => {
-        // The open drawer pushes the issue over (the page's CSS makes room beside it) instead of covering it.
-        setPushed(open)
+        // (The open drawer pushes the issue over: the kit pads the root while it is open.)
         if (open && tabs.selected() === 'reply') ccPanel.post({ type: 'replyOpen' })
         // The host presses the header's Ask while the drawer is open.
         ccPanel.post({ type: 'drawerOpen', open })

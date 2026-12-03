@@ -259,7 +259,8 @@ errors (auth, network) as a notice.
   read's fields; `raw.sprint` is the active sprint's name (else the next, else the last), shown on the meta line.
   Dates in the window are relative ("2h ago", "yesterday", "Nov 3"; `relTime`, the page banner's `ageText` says
   the same), and the person's own comments, assignee and reporter read "You". The open drawer pushes the column
-  (`#app.drawer-open`, 396 px of room above 700 px wide). The drawer stays as it was over a Post's re-read
+  (the kit's `cc-kit-drawer-pushed` on the root, above 700 px wide). Notes are the kit's with `word: 'issue'` and
+  the viewer's access ("You" on one's own); the whole-issue note is Notes' own foot field (no "+ Note for Claude"). The drawer stays as it was over a Post's re-read
   (loading, then the issue: the page keeps its state across the Loading…). The banner's See … centres the entry and
   flashes an amber outline that fades in about 1.4 s. Mark unread (the header's ◉) shows "Marked unread" at the foot
   of the window, on the screen that clicked only (`{ type: 'toast', text }` to that view's copies).

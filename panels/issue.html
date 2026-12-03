@@ -24,11 +24,10 @@
       #main { height: 100%; box-sizing: border-box; overflow-y: auto; padding: 8px 16px 16px; }
       #main > * { max-width: 860px; margin-left: auto; margin-right: auto; }
       #side[hidden] { display: none; }
-      /* The drawer (the kit's, 380 px fixed at the right edge) pushes the column as in the mock-up: the issue reflows
-         beside it, never under it. Under 700 px the drawer takes the whole width and nothing moves. */
+      /* The open drawer pushes the column as in the mock-up: the kit pads the root (cc-kit-drawer-pushed, above
+         700 px), so the issue reflows beside it; no shadow on a drawer that covers nothing. */
       @media (min-width: 701px) {
-        #app.drawer-open #main { padding-right: 396px; }
-        #app.drawer-open .cc-kit-tabs.cc-kit-drawer { box-shadow: none; }
+        :root.cc-kit-drawer-pushed .cc-kit-tabs.cc-kit-drawer { box-shadow: none; }
       }
       .page-tools { display: flex; justify-content: flex-end; }
       .page-tools:empty { display: none; }

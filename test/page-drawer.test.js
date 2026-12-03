@@ -103,13 +103,14 @@ function loadPage() {
   const real = sandbox.__realKit
   const part = () => ({ el: document.createElement('div'), destroy() {} })
   const kit = {}
+  const mounted = { notes: [], global: [] }
   sandbox.ccKit = {
     features: () => ({}),
     connect: (handlers) => (kit.handlers = handlers),
     renderDocument: () => ({ destroy() {} }),
     mountAsk: part,
-    mountNotes: part,
-    mountGlobalNote: part,
+    mountNotes: (el, o) => (mounted.notes.push(o), part()),
+    mountGlobalNote: (el, o) => (mounted.global.push(o), part()),
     mountSelectionMenu: part,
     mountError: part,
     mountSideTabs: (...a) => real.mountSideTabs(...a),
@@ -123,6 +124,7 @@ function loadPage() {
   return {
     document,
     timers,
+    mounted,
     kit: kit.handlers,
     posts,
     tab: (id) => q((n) => n.getAttribute('data-tab') === id),
@@ -176,20 +178,26 @@ test('the mail banner sits between the issue head and its body', () => {
 })
 
 
-test('the open drawer pushes the issue column (a class the page CSS makes room with); closed, nothing moves', () => {
+test('the page tells the host when its drawer opens and closes (the header\'s Ask is pressed while open)', () => {
   const p = loadPage()
   p.kit.init({ access: 'owner', tab: 'ask', features: {} })
   p.kit.state(STATE)
-  const app = p.document.getElementById('app')
-  assert.equal(app.classList.contains('drawer-open'), false)
+  const last = () => p.posts.filter((m) => m.type === 'drawerOpen').at(-1)
   p.kit.drawer({ toggle: true })
-  assert.equal(app.classList.contains('drawer-open'), true)
-  assert.equal(p.posts.filter((m) => m.type === 'drawerOpen').at(-1).open, true, 'the host presses Ask')
-  p.kit.state(STATE) // a redraw keeps it open, and the room for it
-  assert.equal(app.classList.contains('drawer-open'), true)
+  assert.equal(last().open, true, 'the host presses Ask')
   p.kit.drawer({ toggle: true })
-  assert.equal(app.classList.contains('drawer-open'), false)
-  assert.equal(p.posts.filter((m) => m.type === 'drawerOpen').at(-1).open, false)
+  assert.equal(last().open, false)
+})
+
+test('Notes name the issue, and say "You" for the viewer\'s own (the kit\'s word and access)', () => {
+  const p = loadPage()
+  p.kit.init({ access: 'write', person: 'Ann', tab: 'notes', features: {} })
+  p.kit.state(STATE)
+  const o = p.mounted.notes.at(-1)
+  assert.equal(o.word, 'issue')
+  assert.equal(o.access, 'write')
+  assert.equal(o.person, 'Ann')
+  assert.equal(p.mounted.global.length, 0, 'no separate note for Claude: Notes\' own field')
 })
 
 test('Reply as the mock-up: "Comment on KEY", the field, Status (the issue\'s own first), the button at the foot', () => {

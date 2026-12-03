@@ -52,6 +52,7 @@ var ccKit = (() => {
     mountOriginal: () => mountOriginal,
     mountSelectionMenu: () => mountSelectionMenu,
     mountSideTabs: () => mountSideTabs,
+    noteByline: () => noteByline,
     originalDocument: () => originalDocument,
     postLink: () => postLink,
     removeNote: () => removeNote,
@@ -62,6 +63,7 @@ var ccKit = (() => {
     safeHref: () => safeHref,
     sanitizeTree: () => sanitizeTree,
     tailOf: () => tailOf,
+    toast: () => toast,
     upsertNote: () => upsertNote
   });
 
@@ -788,6 +790,7 @@ var ccKit = (() => {
     if (canWrite && ask) {
       items.push({
         id: "ask",
+        icon: "✦",
         label: "Ask about this",
         run: (sel) => {
           if (opts.drawer && typeof opts.drawer.open === "function") opts.drawer.open("ask");
@@ -797,11 +800,12 @@ var ccKit = (() => {
       });
     }
     if (canWrite && notes && notesApi && typeof notes.noteAt === "function") {
-      items.push({ id: "note", label: "Note", run: (sel, at) => notes.noteAt(sel, at) });
+      items.push({ id: "note", icon: "✎", label: "Note", run: (sel, at) => notes.noteAt(sel, at) });
     }
     if (canWrite && opts.discuss !== false && discussApi) {
       items.push({
         id: "discuss",
+        icon: "→",
         label: "Discuss",
         run: (sel) => {
           const noted = !notesApi || notes && typeof notes.hasNoteAt === "function" && notes.hasNoteAt(sel);
@@ -813,7 +817,7 @@ var ccKit = (() => {
       if (action && typeof action.run === "function") items.push({ id: String(action.id), label: String(action.label), run: (sel) => action.run(sel) });
     }
     for (const item of items) {
-      const b = h(doc, "button", { type: "button", "data-action": item.id }, item.label);
+      const b = h(doc, "button", { type: "button", "data-action": item.id }, item.icon ? h(doc, "span", { class: "cc-kit-ico", "aria-hidden": "true" }, item.icon) : null, item.label);
       listen(b, "mousedown", (e) => e.preventDefault && e.preventDefault(), offs);
       listen(
         b,
@@ -856,6 +860,27 @@ var ccKit = (() => {
     };
   }
 
+  // src/toast.mjs
+  var SHOWN_MS = 2600;
+  var shown = /* @__PURE__ */ new WeakMap();
+  function toast(text2, opts = {}) {
+    const doc = opts.doc || globalThis.document;
+    if (!doc || typeof text2 !== "string" || !text2) return;
+    let t = shown.get(doc);
+    if (!t || !t.el.parentNode) {
+      t = { el: h(doc, "div", { class: "cc-kit-toast", role: "status" }), timer: null };
+      shown.set(doc, t);
+      (doc.body || doc.documentElement).appendChild(t.el);
+    }
+    setText(t.el, text2);
+    if (t.timer !== null) clearTimeout(t.timer);
+    const mine = t;
+    mine.timer = setTimeout(() => {
+      mine.timer = null;
+      if (mine.el.parentNode) mine.el.parentNode.removeChild(mine.el);
+    }, Number.isFinite(opts.ms) ? opts.ms : SHOWN_MS);
+  }
+
   // src/notes.mjs
   function authorLabel(author) {
     if (!author || typeof author !== "object") return "";
@@ -864,31 +889,54 @@ var ccKit = (() => {
     if (author.access === "write") return typeof author.person === "string" && author.person ? `by guest ${author.person}` : "by a guest";
     return "";
   }
-  var QUOTE_SHOWN = 200;
+  function noteByline(author, me = {}) {
+    if (!author || typeof author !== "object") return "";
+    if (author.plugin === true) return "Added by the plugin";
+    if (author.access === "owner") return me.access === "owner" ? "You" : "The owner";
+    if (author.access === "write") {
+      const person = typeof author.person === "string" && author.person ? author.person : "";
+      if (person && me.access === "write" && me.person === person) return "You";
+      return person ? `${person} (guest)` : "A guest";
+    }
+    return "";
+  }
+  var QUOTE_SHOWN = 160;
   var shortQuote = (q) => q.length > QUOTE_SHOWN ? `${q.slice(0, QUOTE_SHOWN - 1)}…` : q;
+  var WORD = /^[a-z][a-z -]{0,29}$/;
   var NONE = { el: null, destroy() {
   }, compose() {
   }, noteAt() {
   }, hasNoteAt: () => false, state: () => null };
   var BOX_GAP = 8;
   var BOX_WIDTH = 340;
-  var BOX_HEIGHT = 170;
+  var BOX_HEIGHT = 190;
   function mountNotes(container, opts = {}) {
     const { doc, panel } = env(opts);
     const api = panel && panel.notes;
     if (!api) return NONE;
     const canWrite = opts.canWrite === true;
+    const word = typeof opts.word === "string" && WORD.test(opts.word) ? opts.word : "document";
+    const me = { access: typeof opts.access === "string" ? opts.access : canWrite ? "" : "read", person: typeof opts.person === "string" ? opts.person : "" };
     const offs = [];
     let state = null;
     let editing = null;
+    let menuFor = null;
     let draft = null;
     let box = null;
     let count = -1;
-    const head = h(doc, "h3", { class: "cc-kit-notes-head" }, "Notes");
-    const list2 = h(doc, "ol", { class: "cc-kit-notes-list" });
+    const empty = h(
+      doc,
+      "p",
+      { class: "cc-kit-notes-empty" },
+      `Notes go to Claude with Discuss. To note a part, select it in the ${word} and pick `,
+      h(doc, "b", {}, "Note"),
+      "."
+    );
+    const list2 = h(doc, "div", { class: "cc-kit-notes-list", role: "list" });
     const error2 = h(doc, "p", { class: "cc-kit-error-line", role: "alert", hidden: true });
     const draftBox = h(doc, "div", { class: "cc-kit-note-draft", hidden: true });
-    const el = h(doc, "section", { class: "cc-kit-notes", "aria-label": "Notes" }, head, draftBox, list2, error2);
+    const body = h(doc, "div", { class: "cc-kit-notes-body" }, draftBox, empty, list2, error2);
+    const el = h(doc, "section", { class: "cc-kit-notes", "aria-label": "Notes" }, body);
     const fail = (err) => {
       setText(error2, errorText(err, "The note was not saved."));
       show(error2, true);
@@ -900,13 +948,44 @@ var ccKit = (() => {
       listen(b, "click", onClick, offs);
       return b;
     };
+    if (canWrite) {
+      const footInput = h(doc, "textarea", { class: "cc-kit-input", rows: "2", "aria-label": "New note", placeholder: `A note on the whole ${word}…` });
+      const addWhole = () => {
+        const text2 = footInput.value.trim();
+        if (!text2) return;
+        Promise.resolve().then(() => api.add({ quote: "", anchor: null, text: text2 })).then(() => {
+          if (footInput.value.trim() === text2) footInput.value = "";
+          ok();
+        }, fail);
+      };
+      listen(
+        footInput,
+        "keydown",
+        (e) => {
+          if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+            if (typeof e.preventDefault === "function") e.preventDefault();
+            addWhole();
+          }
+        },
+        offs
+      );
+      el.appendChild(
+        h(
+          doc,
+          "div",
+          { class: "cc-kit-notes-foot" },
+          footInput,
+          h(doc, "div", { class: "cc-kit-notes-row" }, h(doc, "span", { class: "cc-kit-grow" }), button("Add note", addWhole))
+        )
+      );
+    }
     const drawDraft = () => {
       clear(draftBox);
       show(draftBox, !!draft);
       if (!draft) return;
       const input = h(doc, "textarea", { class: "cc-kit-input", rows: "3", "aria-label": "Note", placeholder: "Your note" });
       const sel = draft;
-      draftBox.appendChild(h(doc, "blockquote", { class: "cc-kit-quote" }, `«${shortQuote(sel.quote)}»`));
+      draftBox.appendChild(h(doc, "div", { class: "cc-kit-note-q" }, `“${shortQuote(sel.quote)}”`));
       draftBox.appendChild(input);
       draftBox.appendChild(
         h(
@@ -932,27 +1011,44 @@ var ccKit = (() => {
       );
       if (typeof input.focus === "function") input.focus();
     };
+    const showNote = (note) => {
+      if (!note.quote) return;
+      if (opts.rendered) focusNote(opts.rendered, note.id);
+      if (typeof opts.onFocus === "function") opts.onFocus(note);
+    };
     const draw = () => {
       const active = editing && doc.activeElement === editing.input;
       const caret = active ? [editing.input.selectionStart, editing.input.selectionEnd] : null;
       clear(list2);
       const notes = state ? state.notes : [];
-      setText(head, notes.length ? `Notes ${notes.length}` : "Notes");
-      notes.forEach((note, i) => {
-        const quote = button(`«${shortQuote(note.quote)}»`, () => {
-          if (opts.rendered) focusNote(opts.rendered, note.id);
-          if (typeof opts.onFocus === "function") opts.onFocus(note);
-        }, { class: "cc-kit-quote-link" });
-        const by = authorLabel(note.author);
-        const li = h(doc, "li", { class: "cc-kit-note", "data-note": note.id }, h(doc, "span", { class: "cc-kit-note-n" }, `${i + 1}.`), quote);
+      show(empty, notes.length === 0);
+      for (const note of notes) {
+        const card = h(doc, "div", { class: note.quote ? "cc-kit-note cc-kit-note-placed" : "cc-kit-note", role: "listitem", "data-note": note.id });
+        if (note.quote) {
+          card.appendChild(button(shortQuote(note.quote), () => showNote(note), { class: "cc-kit-note-q", title: `Show it in the ${word}` }));
+          listen(
+            card,
+            "click",
+            (e) => {
+              const t = e && e.target;
+              if (t && typeof t.closest === "function" && t.closest("button, textarea, .cc-kit-note-menu")) return;
+              showNote(note);
+            },
+            offs
+          );
+        }
         if (editing && editing.id === note.id && canWrite) {
           const input = editing.input;
-          li.appendChild(input);
-          li.appendChild(
+          card.appendChild(input);
+          card.appendChild(
             h(
               doc,
               "div",
-              { class: "cc-kit-row" },
+              { class: "cc-kit-row cc-kit-notes-row" },
+              button("Cancel", () => {
+                editing = null;
+                draw();
+              }, { class: "cc-kit-ghost" }),
               button(
                 "Save",
                 () => {
@@ -962,37 +1058,47 @@ var ccKit = (() => {
                   draw();
                 },
                 { class: "cc-kit-primary" }
-              ),
-              button("Cancel", () => {
-                editing = null;
-                draw();
-              })
+              )
             )
           );
         } else {
-          if (note.text) li.appendChild(h(doc, "p", { class: "cc-kit-note-text" }, note.text));
-          else li.appendChild(h(doc, "p", { class: "cc-kit-note-text cc-kit-note-empty" }, "(no text)"));
-          if (by) li.appendChild(h(doc, "span", { class: "cc-kit-note-by" }, by));
+          if (note.text) card.appendChild(h(doc, "div", { class: "cc-kit-note-text" }, note.text));
+          else card.appendChild(h(doc, "div", { class: "cc-kit-note-text cc-kit-note-empty" }, "(no text)"));
+          const by = noteByline(note.author, me);
+          if (by) card.appendChild(h(doc, "small", { class: "cc-kit-note-by" }, by));
           if (canWrite) {
-            li.appendChild(
-              h(
-                doc,
-                "div",
-                { class: "cc-kit-row" },
-                button("Edit", () => {
-                  const input = h(doc, "textarea", { class: "cc-kit-input", rows: "3", "aria-label": "Note" });
-                  input.value = note.text;
-                  editing = { id: note.id, input };
-                  draw();
-                  if (typeof input.focus === "function") input.focus();
-                }),
-                button("✕", () => run(api.remove(note.id)), { "aria-label": "Remove note", title: "Remove note" })
-              )
-            );
+            const open = menuFor === note.id;
+            const more = button("⋯", () => {
+              menuFor = open ? null : note.id;
+              draw();
+            }, { class: "cc-kit-note-more", "aria-label": "Note actions", title: "Note actions", "aria-expanded": open ? "true" : "false" });
+            card.appendChild(more);
+            if (open) {
+              card.appendChild(
+                h(
+                  doc,
+                  "div",
+                  { class: "cc-kit-note-menu" },
+                  button("Edit", () => {
+                    const input = h(doc, "textarea", { class: "cc-kit-input", rows: "3", "aria-label": "Note" });
+                    input.value = note.text;
+                    editing = { id: note.id, input };
+                    menuFor = null;
+                    draw();
+                    if (typeof input.focus === "function") input.focus();
+                  }),
+                  button("Remove", () => {
+                    menuFor = null;
+                    draw();
+                    run(api.remove(note.id));
+                  })
+                )
+              );
+            }
           }
         }
-        list2.appendChild(li);
-      });
+        list2.appendChild(card);
+      }
       if (opts.rendered) markNotes(opts.rendered, notes);
       if (notes.length !== count) {
         count = notes.length;
@@ -1012,11 +1118,24 @@ var ccKit = (() => {
       if (!s || typeof s !== "object" || !Array.isArray(s.notes)) return;
       state = s;
       if (editing && !s.notes.some((n) => n.id === editing.id)) editing = null;
+      if (menuFor && !s.notes.some((n) => n.id === menuFor)) menuFor = null;
       draw();
     };
     const off = api.onChange(apply);
     if (typeof off === "function") offs.push(off);
     Promise.resolve().then(() => api.list()).then(apply, fail);
+    listen(
+      doc,
+      "mousedown",
+      (e) => {
+        if (menuFor === null) return;
+        const t = e && e.target;
+        if (t && typeof t.closest === "function" && t.closest(".cc-kit-note-menu, .cc-kit-note-more")) return;
+        menuFor = null;
+        draw();
+      },
+      offs
+    );
     container.appendChild(el);
     draw();
     const closeBox = () => {
@@ -1030,18 +1149,18 @@ var ccKit = (() => {
       if (!canWrite || !sel || typeof sel.quote !== "string" || !sel.quote) return;
       closeBox();
       const boxOffs = [];
-      const input = h(doc, "textarea", { class: "cc-kit-input", rows: "2", "aria-label": "Note", placeholder: "Your note (optional)" });
+      const input = h(doc, "textarea", { class: "cc-kit-input", rows: "3", "aria-label": "Note", placeholder: "Your note on this part… (Enter to add)" });
       const boxError = h(doc, "p", { class: "cc-kit-error-line", role: "alert", hidden: true });
-      const add = h(doc, "button", { type: "button", class: "cc-kit-primary" }, "Add");
-      const cancel = h(doc, "button", { type: "button" }, "Cancel");
+      const add = h(doc, "button", { type: "button", class: "cc-kit-primary" }, "Add note");
+      const cancel = h(doc, "button", { type: "button", class: "cc-kit-ghost" }, "Cancel");
       const boxEl = h(
         doc,
         "div",
         { class: "cc-kit-notebox", role: "dialog", "aria-label": "Note on the selection" },
-        h(doc, "blockquote", { class: "cc-kit-quote" }, `«${shortQuote(sel.quote)}»`),
+        h(doc, "div", { class: "cc-kit-note-q" }, `“${shortQuote(sel.quote)}”`),
         input,
         boxError,
-        h(doc, "div", { class: "cc-kit-row cc-kit-notebox-row" }, cancel, add)
+        h(doc, "div", { class: "cc-kit-row cc-kit-notebox-row" }, h(doc, "span", { class: "cc-kit-grow cc-kit-notebox-hint" }, "Goes to Claude with Discuss"), cancel, add)
       );
       const at = rect || selectionRect(sel);
       if (at) {
@@ -1065,6 +1184,7 @@ var ccKit = (() => {
             closeBox();
             const s = doc.getSelection ? doc.getSelection() : null;
             if (s && typeof s.removeAllRanges === "function") s.removeAllRanges();
+            toast("Note added · it goes to Claude with Discuss", { doc });
           },
           (err) => {
             adding = false;
@@ -6590,7 +6710,7 @@ var ccKit = (() => {
     return frag;
   }
   var PHASES = { starting: "Starting…", thinking: "Thinking…", ready: "" };
-  var WORD = /^[a-z][a-z -]{0,29}$/;
+  var WORD2 = /^[a-z][a-z -]{0,29}$/;
   var short2 = (text2, n) => text2.length > n ? `${text2.slice(0, n - 1)}…` : text2;
   var ASK_QUOTE_MAX = 1e4;
   var ASK_PUSHES = ["history", "state", "delta", "tool", "answer", "end"];
@@ -6622,7 +6742,7 @@ var ccKit = (() => {
       listen(b, "click", onClick, offs);
       return b;
     };
-    const word = typeof opts.word === "string" && WORD.test(opts.word) ? opts.word : "document";
+    const word = typeof opts.word === "string" && WORD2.test(opts.word) ? opts.word : "document";
     const empty = h(
       doc,
       "p",
@@ -6903,6 +7023,7 @@ var ccKit = (() => {
       open = on;
       show(el, on);
       toggleClass(el, "cc-kit-drawer-open", on);
+      if (doc.documentElement) toggleClass(doc.documentElement, "cc-kit-drawer-pushed", on);
       if (typeof opts.onOpenChange === "function") opts.onOpenChange(on, byUser);
     };
     for (const t of tabs) {
@@ -6961,6 +7082,7 @@ var ccKit = (() => {
       },
       destroy() {
         for (const o of offs.splice(0)) o();
+        if (drawer && open && doc.documentElement) toggleClass(doc.documentElement, "cc-kit-drawer-pushed", false);
         if (el.parentNode) el.parentNode.removeChild(el);
       }
     };
