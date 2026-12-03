@@ -53,6 +53,8 @@ var ccKit = (() => {
     mountSelectionMenu: () => mountSelectionMenu,
     mountSideTabs: () => mountSideTabs,
     noteByline: () => noteByline,
+    noteTime: () => noteTime,
+    notesLabel: () => notesLabel,
     originalDocument: () => originalDocument,
     postLink: () => postLink,
     removeNote: () => removeNote,
@@ -906,6 +908,22 @@ var ccKit = (() => {
     }
     return "";
   }
+  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function noteTime(at, now = Date.now()) {
+    if (typeof at !== "number" || !Number.isFinite(at) || at <= 0) return "";
+    const s = Math.max(0, Math.floor((now - at) / 1e3));
+    if (s < 60) return "just now";
+    if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+    const then = new Date(at);
+    const today = new Date(now);
+    const midnight = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+    if (at >= midnight) return `${Math.floor(s / 3600)} h ago`;
+    if (at >= midnight - 864e5) return "yesterday";
+    const day = `${MONTHS[then.getMonth()]} ${then.getDate()}`;
+    return then.getFullYear() === today.getFullYear() ? day : `${day}, ${then.getFullYear()}`;
+  }
+  var notesLabel = (n) => Number.isInteger(n) && n > 0 ? `Notes ${n}` : "Notes";
+  var TIME_TICK_MS = 3e4;
   var QUOTE_SHOWN = 160;
   var shortQuote = (q) => q.length > QUOTE_SHOWN ? `${q.slice(0, QUOTE_SHOWN - 1)}…` : q;
   var WORD = /^[a-z][a-z -]{0,29}$/;
@@ -930,6 +948,8 @@ var ccKit = (() => {
     let draft = null;
     let box = null;
     let count = -1;
+    const now = typeof opts.now === "function" ? opts.now : Date.now;
+    const times = [];
     const empty = h(
       doc,
       "p",
@@ -1026,6 +1046,7 @@ var ccKit = (() => {
       const active = editing && doc.activeElement === editing.input;
       const caret = active ? [editing.input.selectionStart, editing.input.selectionEnd] : null;
       clear(list2);
+      times.length = 0;
       const notes = state ? state.notes : [];
       show(empty, notes.length === 0);
       for (const note of notes) {
@@ -1071,7 +1092,12 @@ var ccKit = (() => {
           if (note.text) card.appendChild(h(doc, "div", { class: "cc-kit-note-text" }, note.text));
           else card.appendChild(h(doc, "div", { class: "cc-kit-note-text cc-kit-note-empty" }, "(no text)"));
           const by = noteByline(note.author, me);
-          if (by) card.appendChild(h(doc, "small", { class: "cc-kit-note-by" }, by));
+          const when = noteTime(note.at, now());
+          if (by || when) {
+            const small = h(doc, "small", { class: "cc-kit-note-by" }, [by, when].filter(Boolean).join(" · "));
+            if (when) times.push([small, by, note.at]);
+            card.appendChild(small);
+          }
           if (canWrite) {
             const open = menuFor === note.id;
             const more = button("⋯", () => {
@@ -1142,6 +1168,13 @@ var ccKit = (() => {
       },
       offs
     );
+    const view = doc.defaultView || globalThis;
+    if (typeof view.setInterval === "function") {
+      const tick = view.setInterval(() => {
+        for (const [small, by, at] of times) setText(small, [by, noteTime(at, now())].filter(Boolean).join(" · "));
+      }, TIME_TICK_MS);
+      offs.push(() => view.clearInterval(tick));
+    }
     container.appendChild(el);
     draw();
     const closeBox = () => {
@@ -1170,9 +1203,9 @@ var ccKit = (() => {
       );
       const at = rect || selectionRect(sel);
       if (at) {
-        const view = doc.defaultView || globalThis;
-        const width = Number.isFinite(view.innerWidth) ? view.innerWidth : 0;
-        const height = Number.isFinite(view.innerHeight) ? view.innerHeight : 0;
+        const view2 = doc.defaultView || globalThis;
+        const width = Number.isFinite(view2.innerWidth) ? view2.innerWidth : 0;
+        const height = Number.isFinite(view2.innerHeight) ? view2.innerHeight : 0;
         const left = width ? Math.min(at.left, width - BOX_WIDTH - BOX_GAP) : at.left;
         const top = height ? Math.min(at.bottom + BOX_GAP, height - BOX_HEIGHT) : at.bottom + BOX_GAP;
         boxEl.style.left = `${Math.max(BOX_GAP, left)}px`;
@@ -6767,13 +6800,14 @@ var ccKit = (() => {
     const picks = h(doc, "span", { class: "cc-kit-ask-picks", hidden: true }, model, effort);
     const quoteText = h(doc, "span", { class: "cc-kit-ask-quote-text" });
     const quoteBox = h(doc, "div", { class: "cc-kit-ask-quote", hidden: true }, quoteText);
-    const context = h(doc, "p", { class: "cc-kit-ask-context" });
+    const contextText = h(doc, "span", { class: "cc-kit-ask-context-text" });
+    const context = h(doc, "div", { class: "cc-kit-ask-context" }, contextText);
     const input = h(doc, "textarea", { class: "cc-kit-input", rows: "3", "aria-label": "Ask", placeholder: "Ask about it…" });
     const error2 = h(doc, "p", { class: "cc-kit-error-line", role: "alert", hidden: true });
     let noteCount = 0;
     const syncContext = () => {
       const notesToo = opts.notesInAsk === true && noteCount > 0;
-      setText(context, `Claude gets: the whole ${word}${quote ? " with this part marked" : ""}${notesToo ? " and your notes" : ""}`);
+      setText(contextText, `Claude gets: the whole ${word}${quote ? " with this part marked" : ""}${notesToo ? " and your notes" : ""}`);
       input.setAttribute("placeholder", quote ? "Ask about the marked part…" : "Ask about it…");
     };
     const submit = () => {
@@ -6815,8 +6849,9 @@ var ccKit = (() => {
         setText(error2, errorText(err, "Not ended."));
         show(error2, true);
       }),
-      { class: "cc-kit-ghost" }
+      { class: "cc-kit-ask-end", title: "End the Claude process; the next question resumes the chat" }
     );
+    context.appendChild(end);
     const cont = button(
       "Continue in a tab",
       () => {
@@ -6851,7 +6886,7 @@ var ccKit = (() => {
         quoteBox,
         context,
         input,
-        h(doc, "div", { class: "cc-kit-ask-row" }, picks, h(doc, "span", { class: "cc-kit-ask-actions" }, end, cont, askButton))
+        h(doc, "div", { class: "cc-kit-ask-row" }, picks, h(doc, "span", { class: "cc-kit-ask-actions" }, cont, askButton))
       )
     );
     const turnEl = (t, live) => {

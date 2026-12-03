@@ -109,6 +109,7 @@ function loadPage() {
     mountSelectionMenu: part,
     mountError: part,
     mountSideTabs: (...a) => real.mountSideTabs(...a),
+    notesLabel: (n) => real.notesLabel(n),
   }
   for (const f of ['bannerlogic.js', 'replylogic.js', 'issue.js']) {
     const file = path.join(__dirname, '../panels', f)

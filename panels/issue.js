@@ -162,7 +162,8 @@ function draw(s) {
     list.push({ id: 'reply', label: 'Reply', panel: pane })
   }
   const notesPane = el('div')
-  const notesLabel = () => (noteCount ? `Notes · ${noteCount}` : 'Notes')
+  // The kit's label ("Notes", "Notes 2"), the same in every plugin's drawer.
+  const notesLabel = () => ccKit.notesLabel(noteCount)
   const notes = ccKit.mountNotes(notesPane, {
     canWrite,
     // The mock-up's Notes: "select it in the issue", "A note on the whole issue…", and "You" on the viewer's own.

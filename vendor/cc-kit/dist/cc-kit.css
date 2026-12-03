@@ -245,13 +245,18 @@ button.cc-kit-note-q:focus-visible { outline: 2px solid var(--cc-accent); outlin
 .cc-kit-ask-quote-text { flex: 1; max-height: 54px; overflow: hidden; overflow-wrap: anywhere; }
 .cc-kit-ask-quote-x { flex: none; padding: 0 2px; border: none; background: none; color: var(--cc-fg-subtle); font: inherit; cursor: pointer; }
 .cc-kit-ask-quote-x:hover { color: var(--cc-fg); }
-.cc-kit-ask-context { margin: 0 0 6px; color: var(--cc-fg-subtle); font-size: 11px; }
+.cc-kit-ask-context { display: flex; align-items: baseline; gap: 8px; margin: 0 0 6px; color: var(--cc-fg-subtle); font-size: 11px; }
+.cc-kit-ask-context-text { flex: 1; min-width: 0; }
+.cc-kit-ask-end { flex: none; height: auto; padding: 0; border: 0; background: none; color: var(--cc-fg-muted); font: inherit; font-size: 11px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.cc-kit-ask-end:hover { background: none; color: var(--cc-fg); }
+.cc-kit-ask-end[hidden] { display: none; }
 .cc-kit-ask-foot .cc-kit-input { display: block; padding: 8px; border-color: var(--cc-border-strong); border-radius: 6px; resize: none; }
-.cc-kit-ask-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
-.cc-kit-ask-picks { display: inline-flex; gap: 6px; min-width: 0; }
-.cc-kit-ask-picks select { max-width: 110px; }
+.cc-kit-ask-row { display: flex; flex-wrap: nowrap; gap: 8px; align-items: center; margin-top: 8px; }
+/* The picks give way first (the selects narrow), so the row never wraps in the drawer. */
+.cc-kit-ask-picks { display: inline-flex; flex: 0 1 auto; gap: 6px; min-width: 0; }
+.cc-kit-ask-picks select { flex: 0 1 auto; min-width: 0; max-width: 110px; }
 /* The buttons stay together at the right; when End chat shows beside two picks, they take a line of their own. */
-.cc-kit-ask-actions { display: inline-flex; gap: 6px; align-items: center; margin-left: auto; }
+.cc-kit-ask-actions { display: inline-flex; flex: none; gap: 6px; align-items: center; margin-left: auto; }
 .cc-kit-ask-actions .cc-kit-ghost { padding-left: 8px; padding-right: 8px; }
 .cc-kit-ghost { border-color: transparent; background: transparent; color: var(--cc-fg-muted); }
 .cc-kit-ghost:hover { background: var(--cc-surface-2); color: var(--cc-fg); }

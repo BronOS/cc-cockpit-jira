@@ -128,6 +128,7 @@ function loadPage() {
     mountSelectionMenu: part,
     mountError: part,
     mountSideTabs: (...a) => real.mountSideTabs(...a),
+    notesLabel: (n) => real.notesLabel(n),
   }
   for (const f of ['bannerlogic.js', 'replylogic.js', 'issue.js']) {
     const file = path.join(__dirname, '../panels', f)
@@ -139,6 +140,7 @@ function loadPage() {
     document,
     timers,
     mounted,
+    realKit: real,
     kit: kit.handlers,
     posts,
     tab: (id) => q((n) => n.getAttribute('data-tab') === id),
@@ -281,4 +283,15 @@ test('See the comment ↓ centres the entry and flashes an amber outline that fa
   assert.equal(ms, 1400)
   assert.match(keyframes[0].outline, /#e0af68/)
   assert.match(keyframes.at(-1).outline, /transparent/)
+})
+
+
+test('the Notes tab is labelled by the kit (notesLabel) and follows the count', () => {
+  const p = loadPage()
+  p.kit.init({ access: 'owner', tab: 'notes', features: {} })
+  p.kit.state(STATE)
+  assert.equal(p.tab('notes').textContent, 'Notes')
+  p.mounted.notes.at(-1).onCount(2)
+  assert.equal(p.tab('notes').textContent, p.realKit.notesLabel(2))
+  assert.notEqual(p.realKit.notesLabel(2), 'Notes')
 })
