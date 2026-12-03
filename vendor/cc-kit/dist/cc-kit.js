@@ -27,8 +27,10 @@ var ccKit = (() => {
     ASK_QUOTE_MAX: () => ASK_QUOTE_MAX,
     CONTEXT: () => CONTEXT,
     FRAME_SANDBOX: () => FRAME_SANDBOX,
+    FRAME_SANDBOX_MEASURED: () => FRAME_SANDBOX_MEASURED,
     MAIL_CLASSES: () => MAIL_CLASSES,
     MAX_FRAME_DOC: () => MAX_FRAME_DOC,
+    MAX_FRAME_HEIGHT: () => MAX_FRAME_HEIGHT,
     ORIGINAL_CSP: () => ORIGINAL_CSP,
     QUOTE_MAX: () => QUOTE_MAX,
     TAG_CLASSES: () => TAG_CLASSES,
@@ -39,6 +41,7 @@ var ccKit = (() => {
     connect: () => connect,
     features: () => features,
     focusNote: () => focusNote,
+    frameScriptUrl: () => frameScriptUrl,
     isImageDataUrl: () => isImageDataUrl,
     locate: () => locate,
     makeAnchor: () => makeAnchor,
@@ -7141,8 +7144,17 @@ var ccKit = (() => {
 
   // src/original.mjs
   var FRAME_SANDBOX = "allow-popups";
+  var FRAME_SANDBOX_MEASURED = "allow-scripts allow-popups";
+  var MAX_FRAME_HEIGHT = 2e4;
+  function frameScriptUrl(raw) {
+    if (typeof raw !== "string" || raw.length > 2048) return "";
+    if (!/^[a-z][a-z0-9+.-]*:\/\/[^\s;,'"<>\\]+$/i.test(raw)) return "";
+    const scheme = raw.slice(0, raw.indexOf(":")).toLowerCase();
+    if (["javascript", "data", "blob", "about", "filesystem"].includes(scheme)) return "";
+    return raw.includes("?") || raw.includes("#") ? "" : raw;
+  }
   var ORIGINAL_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'";
-  var BASE_CSS = ":where(:root){color-scheme:light;background:#fff;color:#202124}body{margin:0;padding:16px 20px;font:14px/1.5 Arial,Helvetica,sans-serif;overflow-wrap:break-word}img{max-width:100%}img[data-cc-pending]{outline:1px dashed #b4b4b4;outline-offset:-1px;color:#888;font-size:12px}img[data-cc-pending][data-minor]{visibility:hidden}";
+  var BASE_CSS = ":where(:root){color-scheme:light;background:#fff;color:#202124}body{margin:0;padding:0;font:14px/1.5 Arial,Helvetica,sans-serif;overflow-wrap:break-word}img{max-width:100%}img[data-cc-pending]{outline:1px dashed #b4b4b4;outline-offset:-1px;color:#888;font-size:12px}img[data-cc-pending][data-minor]{visibility:hidden}";
   var DROP2 = /* @__PURE__ */ new Set([
     "script",
     "template",
@@ -7325,7 +7337,8 @@ var ccKit = (() => {
     for (const c of node.childNodes || []) t += textOf(c, depth + 1);
     return t;
   };
-  function originalDocument(root, { asset = () => null } = {}) {
+  function originalDocument(root, { asset = () => null, script = "" } = {}) {
+    const measured = frameScriptUrl(script);
     const css = [];
     let cssChars = 0;
     const links = /* @__PURE__ */ new Map();
@@ -7412,13 +7425,24 @@ var ccKit = (() => {
     };
     const body = write(root, 0);
     if (over) return null;
-    const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escAttr(ORIGINAL_CSP)}"><meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light"><style>${BASE_CSS}</style>${css.map((t) => `<style>${t}</style>`).join("")}</head><body>${body}</body></html>`;
+    const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escAttr(measured ? `${ORIGINAL_CSP}; script-src ${measured}` : ORIGINAL_CSP)}"><meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light"><style>${BASE_CSS}</style>${css.map((t) => `<style>${t}</style>`).join("")}</head><body>${body}` + // The measuring script last, after the caller's markup (it runs once the body is parsed).
+    (measured ? `<script src="${escAttr(measured)}"><\/script>` : "") + "</body></html>";
     if (html.length > MAX_FRAME_DOC) return null;
-    return { html, links: [...links].map(([href, text2]) => ({ href, text: text2 })), assets };
+    return { html, links: [...links].map(([href, text2]) => ({ href, text: text2 })), assets, measured: !!measured };
   }
 
   // src/original-frame.mjs
   var defaultParse2 = (html) => new DOMParser().parseFromString(html, "text/html");
+  var KIT_SCRIPT = typeof document !== "undefined" && document.currentScript && typeof document.currentScript.src === "string" ? document.currentScript.src : "";
+  var defaultFrameScript = () => {
+    if (!KIT_SCRIPT) return "";
+    try {
+      return new URL("cc-kit-frame.js", KIT_SCRIPT).href;
+    } catch {
+      return "";
+    }
+  };
+  var MIN_FRAME_HEIGHT = 24;
   function mountOriginal(container, opts = {}) {
     const { doc } = env(opts);
     const parsed = (opts.parse || defaultParse2)(typeof opts.html === "string" ? opts.html : "");
@@ -7429,19 +7453,44 @@ var ccKit = (() => {
       if (typeof given === "function") return given(id);
       return given && Object.prototype.hasOwnProperty.call(given, id) ? given[id] : null;
     };
-    let built = originalDocument(parsed, { asset: assetOf });
+    const script = frameScriptUrl(typeof opts.frameScript === "string" ? opts.frameScript : defaultFrameScript());
+    let built = originalDocument(parsed, { asset: assetOf, script });
     if (!built) return { el: null, ok: false, frame: null, links: [], setAsset() {
     }, destroy() {
     } };
     const frame = h(doc, "iframe", {
-      class: "cc-kit-original-frame",
-      sandbox: FRAME_SANDBOX,
+      class: built.measured ? "cc-kit-original-frame cc-kit-original-measured" : "cc-kit-original-frame",
+      // allow-scripts only when the document carries the measuring script (and its CSP allows only that file).
+      sandbox: built.measured ? FRAME_SANDBOX_MEASURED : FRAME_SANDBOX,
       title: typeof opts.title === "string" && opts.title ? opts.title : "Original",
       referrerpolicy: "no-referrer"
     });
     frame.setAttribute("srcdoc", built.html);
     const el = h(doc, "div", { class: "cc-kit-original" }, frame);
     container.appendChild(el);
+    const view = doc.defaultView || null;
+    let pending = null;
+    let queued = false;
+    const apply = () => {
+      queued = false;
+      if (pending === null) return;
+      frame.style.height = `${pending}px`;
+      pending = null;
+    };
+    const onMessage = (e) => {
+      if (!e || !frame.contentWindow || e.source !== frame.contentWindow) return;
+      const m = e.data;
+      if (!m || typeof m !== "object" || m.type !== "cc-kit.frame-height") return;
+      const n = m.height;
+      if (typeof n !== "number" || !Number.isFinite(n)) return;
+      pending = Math.min(MAX_FRAME_HEIGHT, Math.max(MIN_FRAME_HEIGHT, Math.ceil(n)));
+      if (queued) return;
+      queued = true;
+      if (view && typeof view.requestAnimationFrame === "function") view.requestAnimationFrame(apply);
+      else apply();
+    };
+    const listening = built.measured && view && typeof view.addEventListener === "function";
+    if (listening) view.addEventListener("message", onMessage);
     return {
       el,
       ok: true,
@@ -7450,12 +7499,13 @@ var ccKit = (() => {
       setAsset(id, dataUrl) {
         if (!built || !built.assets.has(id)) return;
         assets.set(id, dataUrl);
-        const next = originalDocument(parsed, { asset: assetOf });
+        const next = originalDocument(parsed, { asset: assetOf, script });
         if (!next) return;
         built = next;
         frame.setAttribute("srcdoc", built.html);
       },
       destroy() {
+        if (listening) view.removeEventListener("message", onMessage);
         if (el.parentNode) el.parentNode.removeChild(el);
       }
     };

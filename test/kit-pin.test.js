@@ -1,6 +1,6 @@
 'use strict'
 // The overlay kit is vendored (D9): vendor/cc-kit holds a pinned copy of cc-cockpit's kit/ (dist, host,
-// VERSION, SHA256SUMS). Its bytes must be the ones the sums name, and the version the one this plugin was
+// VERSION, SHA256SUMS; dist has cc-kit.js, cc-kit.css and cc-kit-frame.js). Its bytes must be the ones the sums name, and the version the one this plugin was
 // built and tested with. To update: copy kit/dist, kit/host, kit/VERSION and kit/SHA256SUMS from cc-cockpit
 // (built there with npm run build:kit), then change KIT_VERSION here.
 const test = require('node:test')
@@ -15,7 +15,8 @@ const KIT_VERSION = '0.2.0'
 test('the vendored kit\'s bytes match its SHA256SUMS, and it is the pinned version', () => {
   const lines = fs.readFileSync(path.join(KIT, 'SHA256SUMS'), 'utf8').trim().split('\n')
   const names = lines.map((l) => l.split('  ')[1]).sort()
-  assert.deepEqual(names, ['VERSION', 'dist/cc-kit.css', 'dist/cc-kit.js', 'host/shared-page.js'])
+  // cc-kit-frame.js: the Original frame's measuring script, loaded from beside cc-kit.js (kept together).
+  assert.deepEqual(names, ['VERSION', 'dist/cc-kit-frame.js', 'dist/cc-kit.css', 'dist/cc-kit.js', 'host/shared-page.js'])
   for (const line of lines) {
     const [sum, name] = line.split('  ')
     assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(KIT, name))).digest('hex'), sum, name)
