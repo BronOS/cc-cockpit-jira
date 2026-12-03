@@ -1,7 +1,7 @@
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { seeTarget, commentPart, HEAD_PART, MAIL_SLACK_MS, issueDetails, issueDocument, attachmentUrl, fmtSize, HTML_MAX_BYTES, statusTone, priorityTone } = require('../dist/lib/document')
+const { initials, avatarTone, AVATAR_TONES, seeTarget, commentPart, HEAD_PART, MAIL_SLACK_MS, issueDetails, issueDocument, attachmentUrl, fmtSize, HTML_MAX_BYTES, statusTone, priorityTone } = require('../dist/lib/document')
 const { compact } = require('../dist/lib/model')
 const { fixture, ME, SITE } = require('./fakes')
 
@@ -220,4 +220,31 @@ test('seeTarget: a New comment the document left out (past the size budget) is s
   const small = issueDocument({ issue, raw, site: SITE, mark, maxBytes: Buffer.byteLength(full.html) - 20 })
   assert.ok(small.omittedComments >= 1)
   assert.deepEqual(small.commentParts, ['comment-100', 'comment-101'].slice(small.omittedComments))
+})
+
+
+test('the window look: the head apart, comments as flat rows with an initials avatar, New with its tag', () => {
+  const raw = fixture('issue-ABC-1.json')
+  const issue = compact(raw, ME, 'full')
+  const d = issueDocument({ issue, raw, site: SITE, mark: 1793430000001, window: true })
+  assert.match(d.head, /^<div data-part="issue-head"><p data-part="issue-key">ABC-1<\/p><h1>Checkout fails for EU cards<\/h1>/)
+  assert.match(d.head, /<div data-part="issue-meta"><span class="status lozenge-info">In Progress<\/span><span>Priority <strong>High<\/strong><\/span><span>Assignee <strong>Oleg Example<\/strong><\/span><span>Reporter Ann Smith<\/span><details><summary>More details<\/summary><dl class="facts">/)
+  assert.ok(!d.html.includes('issue-head') && !d.html.includes('class="card'), 'the body has no head and no cards')
+  assert.match(d.html, /^<h2>Description<\/h2>/)
+  assert.match(d.html, /<h2>Activity<\/h2>\n<div data-part="comment-100"><span data-part="avatar-\d">OE<\/span><div><p class="meta"><strong>Oleg Example<\/strong> · /)
+  assert.match(d.html, /<div class="new" data-part="comment-101"><span data-part="avatar-\d">AS<\/span><div><p class="meta"><strong>Ann Smith<\/strong> · [^<]+ <span data-part="new-tag">new<\/span><\/p>/)
+  assert.deepEqual(d.commentParts, ['comment-100', 'comment-101'])
+  // The service's document() for other plugins (aside) keeps its own markup.
+  assert.equal(issueDocument({ issue, raw, site: SITE, window: true, aside: true }).head, undefined)
+})
+
+test('initials and avatar tones: letters and digits of the first and last word; a tone fixed per name', () => {
+  assert.equal(initials('Ann Smith'), 'AS')
+  assert.equal(initials('Anna Maria Kovalenko'), 'AK')
+  assert.equal(initials('dev'), 'D')
+  assert.equal(initials('<b>x</b>'), 'B', 'markup is no letter: one word')
+  assert.equal(initials('  '), '?')
+  assert.equal(initials('Élodie Ünal'), 'ÉÜ')
+  assert.equal(avatarTone('Ann Smith'), avatarTone('Ann Smith'))
+  for (const n of ['a', 'Ann', 'Bob Lee', 'Zoë']) assert.ok(avatarTone(n) >= 0 && avatarTone(n) < AVATAR_TONES)
 })

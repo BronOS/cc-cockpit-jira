@@ -629,7 +629,7 @@ test('a mail window keeps its New marks over a Post and its re-read, with markRe
   const o = windowsOf(ctx).at(-1)
   o.connect(OWNER)
   await until(() => kitView(o, 'c-owner').phase === 'ready')
-  assert.match(kitView(o, 'c-owner').state.html, /card new/)
+  assert.match(kitView(o, 'c-owner').state.html, /<div class="new" data-part="comment-101">/)
   // Opening marked it read (the setting): the seen mark is past Ann's comment now.
   await until(() => h.S.seen.marks['ABC-1'] >= 1793524500000)
   const states = () => o.sent('c-owner').filter((m) => m.type === 'cc-kit.state' || (m.type === 'cc-kit.chunk' && m.i === m.n - 1)).length
@@ -640,7 +640,7 @@ test('a mail window keeps its New marks over a Post and its re-read, with markRe
   post(o, OWNER, 'On it')
   // The Post reads the issue again into the window: the New marks and See … are the ones it was first drawn with.
   await until(() => states() > before)
-  assert.match(kitView(o, 'c-owner').state.html, /card new/)
+  assert.match(kitView(o, 'c-owner').state.html, /<div class="new" data-part="comment-101">/)
   assert.deepEqual(kitView(o, 'c-owner').state.banner.target, { kind: 'comment', part: 'comment-101', isNew: true })
   await h.stop()
 })

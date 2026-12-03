@@ -116,6 +116,7 @@ function loadPage() {
   const side = document.getElementById('side')
   const q = (pred) => [...side.all()].find(pred) || null
   return {
+    document,
     kit: kit.handlers,
     posts,
     tab: (id) => q((n) => n.getAttribute('data-tab') === id),
@@ -156,4 +157,14 @@ test('a redraw with nothing chosen opens on the owner\'s last used tab, and a dr
   assert.equal(p.isOpen(), false)
   p.kit.drawer({ toggle: true })
   assert.equal(p.selected(), 'reply', 'nothing chosen here: the tab the window was opened with')
+})
+
+
+test('the mail banner sits between the issue head and its body', () => {
+  const p = loadPage()
+  p.kit.init({ access: 'owner', tab: 'ask', features: {} })
+  p.kit.state({ ...STATE, head: '<div data-part="issue-head"></div>', banner: { why: 'Ann Smith commented', at: Date.now() - 60000, target: null } })
+  const main = p.document.getElementById('main')
+  assert.deepEqual(main.childNodes.map((n) => n.className), ['page-tools', 'doc doc-head', 'mail-banner', 'doc'])
+  assert.match(main.childNodes[2].textContent, /The mail was about: Ann Smith commented/)
 })

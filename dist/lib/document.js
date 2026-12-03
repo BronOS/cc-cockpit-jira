@@ -44,11 +44,12 @@ const bytes = (s) => Buffer.byteLength(s, 'utf8')
  * @param {string} [o.lane]
  * @param {Map<string, string>} [o.assets] attachment id -> asset id of the images downloaded
  * @param {string} [o.note] a line shown above the header (the cached copy's reason)
- * @param {boolean} [o.fold] the issue window (0.9.0): the header card's key facts as pills, every other
- *   detail (issueDetails) folded under More details in it; ignored with `aside`
+ * @param {boolean} [o.window] the issue window's look: the head (key, title, one meta line with More details at its
+ *   end) comes back apart as `head`, the body has small section labels and comments as flat rows with an initials
+ *   avatar; ignored with `aside`
  * @param {number} [o.maxBytes] the html budget in UTF-8 bytes (default and maximum HTML_MAX_BYTES; the
  *   `jira` service passes a smaller one when another plugin embeds the issue in its own document)
- * @returns {{ html: string, inlined: Set<string>, omittedComments: number }}
+ * @returns {{ html: string, head?: string, inlined: Set<string>, omittedComments: number, commentParts: string[] }}
  */
 function issueDocument(o) {
   const { issue, raw, site } = o
@@ -78,7 +79,10 @@ function issueDocument(o) {
   const parts = []
   if (o.note) parts.push(`<p><em>${esc(o.note)}</em></p>`)
   // With a details column (o.aside) the facts live there and the body starts with the title alone.
-  parts.push(o.aside ? `<div class="card"><h1>${esc(issue.key)}: ${esc(issue.summary || '')}</h1></div>` : headerCard(issue, o.lane, o.fold ? issueDetails(issue, raw, o.lane, site) : ''))
+  const win = Boolean(o.window) && !o.aside
+  // The window draws its head apart (the mail banner goes between it and the body): see windowHead.
+  const head = win ? windowHead(issue, o.lane, issueDetails(issue, raw, o.lane, site)) : ''
+  if (!win) parts.push(o.aside ? `<div class="card"><h1>${esc(issue.key)}: ${esc(issue.summary || '')}</h1></div>` : headerCard(issue, o.lane))
 
   // Description.
   parts.push('<h2>Description</h2>')
@@ -98,13 +102,14 @@ function issueDocument(o) {
   const comments = commentsOf(issue, raw).map((c) => {
     commentParts.push(commentPart(c.id))
     const isNew = fresh.has(`c${c.id}`)
+    if (win) return commentRow(c, isNew, render(c.body))
     const head = `<div class="card-header"><strong>${esc(c.by)}</strong> · ${esc(stamp(c.at))}${isNew ? ' · <span class="lozenge">new</span>' : ''}</div>`
     return `<div class="card${isNew ? ' new' : ''}"${partAttr(commentPart(c.id))}>${head}\n${render(c.body) || '<p><em>(empty comment)</em></p>'}</div>`
   })
 
   // Attachments: rendered after the comments have marked what they inline, but measured first.
   const tail = () => attachmentsHtml(attachments, assets, inlined, site)
-  const fixed = bytes(parts.join('\n')) + bytes(tail()) + 2000
+  const fixed = bytes(parts.join('\n')) + bytes(head) + bytes(tail()) + 2000
   let room = maxBytes - fixed
   const kept = []
   const keptParts = [] // the part names of the comment cards kept (the banner's See … can only point at those)
@@ -117,7 +122,7 @@ function issueDocument(o) {
   }
   const omitted = comments.length - kept.length
   if (comments.length) {
-    parts.push(`<h2>Comments (${comments.length})</h2>`)
+    parts.push(win ? '<h2>Activity</h2>' : `<h2>Comments (${comments.length})</h2>`)
     if (omitted) parts.push(`<p><em>${omitted} earlier comment${omitted === 1 ? ' is' : 's are'} not shown here (too long together); the issue in Jira has ${omitted === 1 ? 'it' : 'them'}.</em></p>`)
     parts.push(...kept)
   }
@@ -129,7 +134,7 @@ function issueDocument(o) {
   }
   const att = tail()
   if (att) parts.push(att)
-  return { html: parts.join('\n'), inlined, omittedComments: omitted, commentParts: keptParts, ...(o.aside ? { aside: issueDetails(issue, raw, o.lane, site) } : {}) }
+  return { html: parts.join('\n'), ...(win ? { head } : {}), inlined, omittedComments: omitted, commentParts: keptParts, ...(o.aside ? { aside: issueDetails(issue, raw, o.lane, site) } : {}) }
 }
 
 /**
@@ -200,7 +205,45 @@ function issueDetails(i, raw, lane, site) {
   ].join('')
 }
 
-function headerCard(i, lane, more = '') {
+/**
+ * The issue window's head (drawn as its own document above the mail banner): the key small above the title, then
+ * one meta line (status pill, priority, assignee, reporter) with More details folded at its end. No card around it.
+ * Only kept markup: the hooks are `data-part` names (the kit keeps them on div, p and span), styled by the page.
+ */
+function windowHead(i, lane, more) {
+  const meta = []
+  if (i.status) meta.push(`<span class="status lozenge-${statusTone(i, lane)}">${esc(i.status)}</span>`)
+  if (i.priority) meta.push(`<span>Priority <strong>${esc(i.priority)}</strong></span>`)
+  meta.push(i.assignee ? `<span>Assignee <strong>${esc(i.assignee)}</strong></span>` : '<span>Unassigned</span>')
+  if (i.reporter) meta.push(`<span>Reporter ${esc(i.reporter)}</span>`)
+  meta.push(`<details><summary>More details</summary>${more}</details>`)
+  return `<div data-part="${HEAD_PART}"><p data-part="issue-key">${esc(i.key)}</p><h1>${esc(i.summary || '')}</h1>\n<div data-part="issue-meta">${meta.join('')}</div></div>`
+}
+
+// An initials avatar's colour: one of AVATAR_TONES fixed hues, the same for a name every time.
+const AVATAR_TONES = 6
+
+/** "Ann Smith" -> "AS", "dev" -> "D"; letters and digits only (a name is untrusted text). */
+function initials(name) {
+  const words = String(name || '').split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}]/gu, '')).filter(Boolean)
+  const two = words.length > 1 ? [words[0], words[words.length - 1]] : words
+  return two.map((w) => [...w][0].toUpperCase()).join('') || '?'
+}
+
+function avatarTone(name) {
+  let h = 0
+  for (const ch of String(name || '')) h = (h * 31 + ch.codePointAt(0)) >>> 0
+  return h % AVATAR_TONES
+}
+
+/** A comment as a flat row: initials avatar, who and when (and the NEW tag), the body. */
+function commentRow(c, isNew, body) {
+  const who = `<p class="meta"><strong>${esc(c.by)}</strong> · ${esc(stamp(c.at))}${isNew ? ' <span data-part="new-tag">new</span>' : ''}</p>`
+  const av = `<span data-part="avatar-${avatarTone(c.by)}">${esc(initials(c.by))}</span>`
+  return `<div${isNew ? ' class="new"' : ''}${partAttr(commentPart(c.id))}>${av}<div>${who}\n${body || '<p><em>(empty comment)</em></p>'}</div></div>`
+}
+
+function headerCard(i, lane) {
   const facts = []
   if (i.status) facts.push(`<dt>Status</dt><dd><span class="lozenge lozenge-${statusTone(i, lane)}">${esc(i.status)}</span></dd>`)
   if (i.priority) facts.push(`<dt>Priority</dt><dd><span class="lozenge lozenge-${priorityTone(i.priority)}">${esc(i.priority)}</span></dd>`)
@@ -210,8 +253,6 @@ function headerCard(i, lane, more = '') {
   if (i.reporter) meta.push(`Reporter: ${esc(i.reporter)}`)
   if (i.created) meta.push(`Created ${esc(stamp(i.created))}`)
   if (i.updatedAt) meta.push(`Updated ${esc(stamp(i.updatedAt))}`)
-  // `more`: the details folded under the pills (the issue window), in place of the muted line.
-  if (more) return `<div class="card" data-part="${HEAD_PART}"><h1>${esc(i.key)}: ${esc(i.summary || '')}</h1>\n<dl class="facts">${facts.join('')}</dl>\n<details><summary>More details</summary>${more}</details></div>`
   return `<div class="card" data-part="${HEAD_PART}"><h1>${esc(i.key)}: ${esc(i.summary || '')}</h1>\n<dl class="facts">${facts.join('')}</dl>\n<div class="meta">${meta.join(' · ')}</div></div>`
 }
 
@@ -297,4 +338,4 @@ function attachmentsHtml(attachments, assets, inlined, site) {
   return `<h2>Attachments (${attachments.length})</h2>\n<ul class="attachment-list">${items.join('')}</ul>`
 }
 
-module.exports = { seeTarget, commentPart, HEAD_PART, MAIL_SLACK_MS, issueDetails, issueDocument, attachmentUrl, fmtSize, HTML_MAX_BYTES, statusTone, priorityTone }
+module.exports = { initials, avatarTone, AVATAR_TONES, seeTarget, commentPart, HEAD_PART, MAIL_SLACK_MS, issueDetails, issueDocument, attachmentUrl, fmtSize, HTML_MAX_BYTES, statusTone, priorityTone }

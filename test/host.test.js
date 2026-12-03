@@ -165,10 +165,13 @@ test('Open: the window starts at once (type, notes key, Open in Jira), then ever
   const s = kitView(o, 'c-owner').state
   assert.equal(s.key, 'ABC-1')
   assert.equal(s.url, `${SITE}/browse/ABC-1`)
-  // Layout A: the key facts as pills under the h1, the rest folded under More details.
-  assert.match(s.html, /^<div class="card" data-part="issue-head"><h1>ABC-1: Checkout fails for EU cards<\/h1>\n<dl class="facts">/)
+  // The mock-up's issue view: the head apart (key above the title, one meta line, More details at its end), the
+  // body starting with the description.
+  assert.match(s.head, /^<div data-part="issue-head"><p data-part="issue-key">ABC-1<\/p><h1>Checkout fails for EU cards<\/h1>\n<div data-part="issue-meta"><span class="status lozenge-info">In Progress<\/span>/)
+  assert.match(s.head, /<details><summary>More details<\/summary><dl class="facts">.*<\/dl><\/details><\/div><\/div>$/)
+  assert.match(s.html, /^<h2>Description<\/h2>/)
+  assert.ok(!s.html.includes('class="card'), 'no cards in the window')
   assert.equal(s.banner, null, 'a window not opened from a mail has no banner')
-  assert.match(s.html, /<details><summary>More details<\/summary><dl class="facts">/)
   assert.match(s.html, /<img data-asset="att10001" alt="shot.png"/)
   assert.deepEqual(s.assets.map((a) => [a.id, a.mime]), [['att10001', 'image/png']])
   assert.equal(s.reply, true, "the owner's copy has Reply")
@@ -305,7 +308,7 @@ test('on an old app (ctx without notes, ask, onAnnounce) the page opens and Disc
   const o = await openWindow(ctx, 'ABC-1', OWNER)
   assert.equal(o.ask, undefined, 'no onAsk on this app')
   await until(() => kitView(o, 'c-owner').phase === 'ready')
-  assert.match(kitView(o, 'c-owner').state.html, /ABC-1: Checkout fails for EU cards/)
+  assert.match(kitView(o, 'c-owner').state.head, /Checkout fails for EU cards/)
   assert.match((await o.discuss(OWNER)).text, /^About Jira ABC-1: /)
   assert.match((await ctx.runCli(['status'])).stdout, /without notes and Ask \(they need cc-cockpit 0\.28\.0\)/)
   await h.stop()

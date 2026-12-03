@@ -190,7 +190,7 @@ errors (auth, network) as a notice.
   A window opened from a mail for an issue with no mark uses `Infinity` (nothing New: `newEvents` would call every
   comment new). The document and `readableText` use the same mark.
 - The banner is `state.banner = { why, at, target }`, null without `from`. `document.seeTarget`: the first New event
-  (a comment: its card, `data-part="comment-<id>"`; a change or a mention: the header card, `data-part="issue-head"`),
+  (a comment: its row, `data-part="comment-<id>"`; a change or a mention: the head, `data-part="issue-head"`),
   else the first comment at or after `at` less 2 minutes (`isNew: false`), else null. The kit keeps `data-part` names.
 - Ask and Discuss text start with `Opened from a mail: <why>` (`readable.mailLine`).
 
@@ -243,6 +243,15 @@ errors (auth, network) as a notice.
   page message cap (1,040,384 chars of JSON); the kit's `renderDocument` keeps only its allow-list again
   (second line of defence) and sets an image only from a `data:image/...` asset. Since 0.9.0 the header
   card is folded (`fold`): the h1, the key facts, then `<details><summary>More details` with the rest.
+- The window's look (0.11.0, `issueDocument({ window: true })`, the mail window mock-up's issue view): the head comes
+  back apart as `head` (`div[data-part=issue-head]` with `p[data-part=issue-key]`, the `h1` title and
+  `div[data-part=issue-meta]`: the status pill, priority, assignee, reporter, then `<details>` More details) and the
+  page renders it as its own document above the mail banner, so the banner sits between head and body without a node
+  of the page inside the body the notes count text in. The body: `h2` Description / Activity / Attachments (drawn as
+  small uppercase labels), comments as `div[data-part=comment-<id>]` rows with `span[data-part=avatar-<0..5>]`
+  initials and `p.meta`, New ones `.new` with `span[data-part=new-tag]`. The kit keeps no new classes, so the
+  page's CSS hangs on these `data-part` names. The service's `document()` for other plugins keeps the card layout.
+  Sprint is not on the meta line: it is a site-specific custom field the client does not read.
 - `ccc jira show`, Discuss, New session and triage keep the plain text (`readableText`,
   `triageText`).
 

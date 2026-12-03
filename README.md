@@ -130,11 +130,13 @@ move between rows, Enter or Space opens, Tab goes on to the row's buttons.
 Opening an issue shows its window at once (with a loading state), reads the issue fresh from Jira and
 draws it as a styled page:
 
-- a header card: key and summary, the key facts (status, priority, assignee) and **More details**
-  folded below (type, reporter, created, updated and the rest);
-- the description, formatted as in Jira: headings, lists, tables, code blocks, quotes, panels
-  (info, note, warning, error, success), mentions, status lozenges, expand sections, links;
-- the comments oldest first, as cards; the ones others wrote since you last looked are marked new;
+- the key, small, above the title; then one line with the status, priority, assignee and reporter, and
+  **More details** at its end (type, project, created, updated and the rest, folded);
+- the description (under a small **Description** label), formatted as in Jira: headings, lists, tables,
+  code blocks, quotes, panels (info, note, warning, error, success), mentions, status lozenges, expand
+  sections, links;
+- **Activity**: the comments oldest first, as flat rows with the writer's initials; the ones others wrote
+  since you last looked have an amber rule and a NEW tag;
 - **Attachments**: name and size of each; an image is shown where the text shows it (or in the list
   when the text does not), other files and images that are not shown are links to them in Jira
   (your browser's Jira session opens them).

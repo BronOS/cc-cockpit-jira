@@ -88,21 +88,26 @@ function onDrawer(m) {
   else tabs.open(a.open)
 }
 
-/** The mail banner above the issue, or null; its See … link only when the part it names is in the document. */
-function drawBanner(b, box) {
+/**
+ * The mail banner between the issue's head and its body, or null; its See … link only when the part it names is in
+ * one of the two documents (the header for a change, a comment row in the body).
+ */
+function drawBanner(b, boxes) {
   const v = bannerView(b, Date.now())
   if (!v) return null
-  const n = el('div', { class: 'mail-banner', role: 'note' }, el('strong', {}, 'The mail was about: '), v.why)
-  if (v.age) n.append(` · ${v.age}`)
-  const target = v.link ? box.querySelector(`[data-part="${v.link.part}"]`) : null
+  const what = el('span', { class: 'grow' }, 'The mail was about: ', el('strong', {}, v.why))
+  if (v.age) what.append(` · ${v.age}`)
+  const n = el('div', { class: 'mail-banner', role: 'note' }, el('span', { 'aria-hidden': 'true' }, '✉'), what)
+  const find = (sel) => boxes.flatMap((x) => [...x.querySelectorAll(sel)])
+  const target = v.link ? find(`[data-part="${v.link.part}"]`)[0] || null : null
   if (target) {
     const link = el('button', { type: 'button', class: 'link' }, v.link.label)
     link.addEventListener('click', () => {
-      for (const o of box.querySelectorAll('.see-target')) o.classList.remove('see-target')
+      for (const o of find('.see-target')) o.classList.remove('see-target')
       target.classList.add('see-target')
       target.scrollIntoView({ block: 'start', behavior: 'smooth' })
     })
-    n.append(' · ', link)
+    n.append(link)
   }
   return n
 }
@@ -114,11 +119,16 @@ function draw(s) {
   const assets = {}
   for (const a of Array.isArray(s.assets) ? s.assets : []) if (a && typeof a.id === 'string') assets[a.id] = a.dataUrl
   const tools = el('div', { class: 'page-tools' })
+  // The head (key, title, the meta line) is its own document, so the mail banner sits between it and the body as
+  // in the mock-up without a node of ours inside the body the notes count text in. Notes and the selection menu
+  // are the body's. (The jira service's document() for other plugins keeps the header in its one document.)
+  const headBox = el('div', { class: 'doc doc-head' })
   const box = el('div', { class: 'doc' })
-  main.append(tools, box)
+  main.append(tools, headBox, box)
+  if (typeof s.head === 'string' && s.head) mounted.push(ccKit.renderDocument(headBox, { html: s.head }, {}))
   const doc = ccKit.renderDocument(box, { html: typeof s.html === 'string' ? s.html : '' }, { assets })
   mounted.push(doc)
-  const banner = drawBanner(s.banner, box)
+  const banner = drawBanner(s.banner, [headBox, box])
   if (banner) main.insertBefore(banner, box)
   const canWrite = init.access === 'owner' || init.access === 'write'
 

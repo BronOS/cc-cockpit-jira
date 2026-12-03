@@ -421,7 +421,7 @@ test('openIssue with from, an issue with no seen mark (outside the lanes): no Ne
   o.connect(OWNER)
   await until(() => kitView(o, 'c-owner').phase === 'ready')
   const s = kitView(o, 'c-owner').state
-  assert.ok(!s.html.includes('card new'), 'nothing New without a mark')
+  assert.ok(!s.html.includes('class="new"'), 'nothing New without a mark')
   assert.ok(!/\[new\]/.test((await o.ask(OWNER)).text), 'nor in the text Claude gets')
   assert.deepEqual(s.banner.target, { kind: 'comment', part: 'comment-101', isNew: false })
   // A mail long after every comment: no target, the banner alone.

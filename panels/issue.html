@@ -30,8 +30,40 @@
       /* Lined up with the issue's cards under it: the kit's document pads its cards 24px on each side, and the banner's
          own padding and border count inside its width (else it stood out past the column on both sides). */
       #main > .mail-banner { box-sizing: border-box; width: calc(100% - 48px); max-width: calc(860px - 48px); }
-      .mail-banner { margin: 4px auto 10px; padding: 6px 10px; border: 1px solid var(--cc-border-strong); border-left: 3px solid var(--cc-accent); border-radius: 4px; background: var(--cc-surface-1); overflow-wrap: anywhere; }
+      .mail-banner { display: flex; gap: 10px; align-items: center; margin: 0 auto 4px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--cc-accent) 35%, transparent); border-radius: 8px; background: var(--cc-accent-soft); font-size: 12.5px; overflow-wrap: anywhere; }
+      .mail-banner .grow { flex: 1; min-width: 0; }
       .mail-banner strong { font-weight: 700; }
+      .mail-banner button.link { text-decoration: none; white-space: nowrap; }
+
+      /* The issue, as the mock-up's issue view: no card around the head, the key small above the title, one meta line
+         with More details quietly at its end, small uppercase section labels, comments as flat rows with an initials
+         avatar and a hairline between, a New comment with an amber rule and tag. Hooks are the document's data-part
+         names (the kit's sanitizer keeps only those and a few classes). */
+      .doc-head .cc-kit-doc { padding-bottom: 0; }
+      .doc-head + .doc .cc-kit-doc, .mail-banner + .doc .cc-kit-doc { padding-top: 0; }
+      .cc-kit-doc [data-part="issue-key"] { margin: 0; font: 600 12px var(--cc-font-mono, ui-monospace, monospace); color: var(--cc-fg-subtle); }
+      .cc-kit-doc [data-part="issue-head"] h1 { margin: 2px 0 10px; font-size: 21px; line-height: 1.3; font-weight: 650; letter-spacing: -.01em; }
+      .cc-kit-doc [data-part="issue-meta"] { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 12px; color: var(--cc-fg-muted); margin-bottom: 16px; }
+      .cc-kit-doc [data-part="issue-meta"] strong { color: var(--cc-fg); font-weight: 600; }
+      .cc-kit-doc [data-part="issue-meta"] .status { font: 700 11px var(--cc-font-ui, system-ui, sans-serif); text-transform: uppercase; letter-spacing: .04em; padding: 2px 8px; border-radius: 4px; }
+      .cc-kit-doc [data-part="issue-meta"] details { border: 0; padding: 0; margin: 0; }
+      .cc-kit-doc [data-part="issue-meta"] details[open] { flex-basis: 100%; }
+      .cc-kit-doc [data-part="issue-meta"] summary { font-weight: normal; color: var(--cc-fg-subtle); }
+      .cc-kit-doc [data-part="issue-meta"] summary:hover { color: var(--cc-fg-muted); }
+      .cc-kit-doc [data-part="issue-meta"] details[open] dl { margin: 8px 0 0; }
+      .doc:not(.doc-head) .cc-kit-doc h2 { font: 600 11px var(--cc-font-ui, system-ui, sans-serif); color: var(--cc-fg-subtle); text-transform: uppercase; letter-spacing: .06em; margin: 22px 0 8px; }
+      .cc-kit-doc [data-part^="comment-"] { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; padding: 12px 0; border-top: 1px solid var(--cc-border); background: none; box-shadow: none; border-radius: 0; }
+      .cc-kit-doc [data-part^="comment-"] > div > :last-child { margin-bottom: 0; }
+      .cc-kit-doc [data-part^="comment-"] .meta { margin: 0 0 3px; }
+      .cc-kit-doc [data-part^="comment-"] .meta strong { color: var(--cc-fg); }
+      .cc-kit-doc [data-part^="comment-"].new { background: linear-gradient(90deg, rgba(224, 175, 104, .10), transparent 70%); border-left: 3px solid #e0af68; padding-left: 10px; margin-left: -13px; border-radius: 0 6px 6px 0; }
+      .cc-kit-doc [data-part="new-tag"] { font: 700 10px var(--cc-font-ui, system-ui, sans-serif); color: #1a1408; background: #e0af68; border-radius: 3px; padding: 0 5px; margin-left: 6px; text-transform: uppercase; }
+      .cc-kit-doc [data-part^="avatar-"] { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 11px; color: #10131a; background: #7aa2f7; user-select: none; }
+      .cc-kit-doc [data-part="avatar-1"] { background: #9ece6a; }
+      .cc-kit-doc [data-part="avatar-2"] { background: #e0af68; }
+      .cc-kit-doc [data-part="avatar-3"] { background: #bb9af7; }
+      .cc-kit-doc [data-part="avatar-4"] { background: #7dcfff; }
+      .cc-kit-doc [data-part="avatar-5"] { background: #f7768e; }
       /* The entry See … scrolled to: an outline, with the "new" lozenge (or none) saying whether it is new. */
       .see-target { outline: 2px solid var(--cc-accent); outline-offset: 3px; border-radius: 4px; }
       .muted { color: var(--cc-fg-muted); }

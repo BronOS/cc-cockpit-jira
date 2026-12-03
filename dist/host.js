@@ -691,8 +691,9 @@ function start(ctx, io = {}) {
     win.text = readableText(issue, { site, mark, lane }) + (stale ? `\n\n(${staleNote})` : '')
     win.got = got
     win.shown = v.commentParts || []
-    win.state = { key: issue.key, summary: issue.summary || '', url: browseUrl(site, issue.key), html: v.html, assets: v.assets, banner: bannerOf(win) }
-    win.page.set(win.state, { document: v.html })
+    win.state = { key: issue.key, summary: issue.summary || '', url: browseUrl(site, issue.key), head: v.head || '', html: v.html, assets: v.assets, banner: bannerOf(win) }
+    // Links the page may open: the head's (the parent issue) as well as the body's.
+    win.page.set(win.state, { document: `${v.head || ''}\n${v.html}` })
     if (win.page.copies().some((c) => isOwner(c.from))) await seenOnOpen(win)
   }
 
@@ -959,8 +960,8 @@ function start(ctx, io = {}) {
   /**
    * The issue as HTML plus the image assets: the image attachments chosen by images.selectImages,
    * from the cache or downloaded with the token, waited for at most WAIT_MS. With the cached copy
-   * (Jira unreachable) only cached images are used. `fold` (the issue window): the header card keeps the key
-   * facts as pills and folds the rest under More details (lib/document.js).
+   * (Jira unreachable) only cached images are used. `fold` (the issue window): the window's look, its head apart
+   * (key, title, the meta line with More details) and comments as flat rows (lib/document.js).
    */
   async function issueView({ issue, raw, lane, mark, stale }, note, withAside, budget = {}, fold = false) {
     const attachments = raw ? attachmentsOf(raw) : issue.attachments || []
@@ -982,8 +983,8 @@ function start(ctx, io = {}) {
       for (const f of r.failed) ctx.log.warn(`image ${f.id} of ${issue.key}: ${f.message}`)
       if (r.late) ctx.log.info(`${issue.key}: ${r.late} image(s) not downloaded in time, shown as links (cached for the next open)`)
     }
-    const doc = issueDocument({ issue, raw, site: cfg().site, mark, lane, assets: byAttachment, note, aside: Boolean(withAside), fold, ...(budget.maxHtmlBytes ? { maxBytes: budget.maxHtmlBytes } : {}) })
-    return { html: doc.html, assets, aside: doc.aside, commentParts: doc.commentParts }
+    const doc = issueDocument({ issue, raw, site: cfg().site, mark, lane, assets: byAttachment, note, aside: Boolean(withAside), window: fold, ...(budget.maxHtmlBytes ? { maxBytes: budget.maxHtmlBytes } : {}) })
+    return { html: doc.html, head: doc.head, assets, aside: doc.aside, commentParts: doc.commentParts }
   }
 
 
