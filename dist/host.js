@@ -949,14 +949,24 @@ function start(ctx, io = {}) {
    * follow the item's state. A refused act is shown in the panel's notice and thrown: the app only logs a run that
    * throws, and an answer it does not read would make a failed Mark read silent. Reply is the window's own tab.
    */
+  /** A toast in the window, on the screen (view) that clicked only. */
+  function toastTo(win, from, text) {
+    if (!win || win.ended || !from || typeof from.view !== 'string') return
+    for (const c of win.page.copies()) if (c.from && c.from.view === from.view) win.page.post(c.copy, { type: 'toast', text })
+  }
+
+  /** The mock-up's toast after a Post that fully worked: "Comment added to KEY", the move after it. */
+  function postedToast(key, steps) {
+    const moved = steps.find((s) => s.step !== 'comment' && s.ok)
+    const commented = steps.some((s) => s.step === 'comment' && s.ok)
+    if (commented) return moved ? `Comment added to ${key} · moved to ${moved.to}` : `Comment added to ${key}`
+    return moved ? `${key} moved to ${moved.to}` : ''
+  }
+
   function overlayButtons(info) {
     const item = ownItem(info)
     // Only the screen that clicked hears the toast (the mock-up's "Marked unread"; Mark read closes the window).
-    const toast = (from, text) => {
-      const win = windows.get(item.id)
-      if (!win || win.ended || !from || typeof from.view !== 'string') return
-      for (const c of win.page.copies()) if (c.from && c.from.view === from.view) win.page.post(c.copy, { type: 'toast', text })
-    }
+    const toast = (from, text) => toastTo(windows.get(item.id), from, text)
     if (!item) return []
     const run = async (action) => {
       const r = await feedAct(item.id, action)
@@ -1295,8 +1305,10 @@ function start(ctx, io = {}) {
       const lines = wr.stepLines(form.key, r.steps)
       if (r.ok) {
         setNotice(lines.join('. ') + '.')
-        // Done: the form starts over (the window stays, now showing the new comment and status).
-        Object.assign(form, { comment: '', transitionId: '', marker: '', asked: '', edited: false, note: { kind: 'info', text: lines.join('. ') + '.', steps: r.steps } })
+        // Done: the form starts over (the window stays, now showing the new comment and status) and the clicking screen
+        // gets the mock-up's toast, said once: no lines in the pane besides it.
+        Object.assign(form, { comment: '', transitionId: '', marker: '', asked: '', edited: false, note: null })
+        toastTo(win, from, postedToast(form.key, r.steps))
         form.v++
         if (!win.ended) void loadWindow(win).catch(() => {})
         if (!form.loading) form.loading = loadForm(form, null)

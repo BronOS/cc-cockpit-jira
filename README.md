@@ -214,8 +214,8 @@ When you click, the moves are read again first: if the one you chose is gone (so
 meanwhile) or the status is no longer the one shown, nothing is written, the comment neither, and
 the list refreshes. Then the comment is posted, then the move, each reported on its own: a refused
 move after a posted comment says so, clears the box (the comment is in Jira) and keeps your status
-choice for a retry. On success the form starts over, the window shows the issue as it is now, and the
-panel says what was done. Afterwards the issue
+choice for a retry. On success the form starts over, the window shows the issue as it is now, a toast
+on the screen you clicked on says "Comment added to KEY" (and the move), and the panel says what was done. Afterwards the issue
 is read again, its seen mark moves past your own change (it never shows as unread), and Inbox hears it.
 
 **`ccc jira update <KEY> [--status <name>] [-]`.** The comment on stdin with `-`, the status by

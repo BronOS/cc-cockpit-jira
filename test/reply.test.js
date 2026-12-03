@@ -67,7 +67,11 @@ test('Reply from the panel: the window opens on Reply with the moves; nothing is
   await until(() => jira.writes.length === 2)
   assert.deepEqual(jira.writes.map((w) => w.what), ['comment', 'transitions'], 'comment first, then the move')
   assert.deepEqual(jira.writes[1].body, { transition: { id: '31' } })
-  await until(() => replyOf(o).note && /moved to Done/.test(replyOf(o).note.text))
+  // Said once, as the mock-up's toast on the clicking screen, not again as lines in the pane.
+  const toasts = () => o.posts.filter((p) => p.message && p.message.type === 'toast')
+  await until(() => toasts().length === 1)
+  assert.deepEqual(toasts().map((p) => [p.copy, p.message.text]), [['c-owner', 'Comment added to ABC-1 · moved to Done']])
+  assert.equal(replyOf(o).note, null, 'no lines in the pane besides it')
   assert.equal(o.closed, false, 'the window stays, showing the issue as it is now')
   assert.equal(replyOf(o).comment, '', 'the form starts over')
   assert.match(ctx.lastState().notice.text, /ABC-1: comment posted\. ABC-1: moved to Done\./)
@@ -651,4 +655,18 @@ test('the mail banner is as wide as the issue cards under it (the kit document p
   const html = fs.readFileSync(path.join(__dirname, '../panels/issue.html'), 'utf8')
   assert.match(html, /#main > \.mail-banner \{ box-sizing: border-box; width: calc\(100% - 48px\); max-width: calc\(860px - 48px\); \}/)
   assert.match(html, /#main > \* \{ max-width: 860px;/)
+})
+
+
+test('a comment alone: the clicking screen gets "Comment added to KEY" (the mock-up\'s toast), another screen nothing', async () => {
+  const { ctx, h, jira } = boot()
+  await h.pollNow('test')
+  const o = await openReply(ctx, WRITER, OWNER)
+  edit(o, WRITER, 'On it', '')
+  post(o, WRITER, 'On it', '')
+  await until(() => jira.writes.length === 1)
+  const toasts = () => o.posts.filter((p) => p.message && p.message.type === 'toast')
+  await until(() => toasts().length === 1)
+  assert.deepEqual(toasts().map((p) => [p.copy, p.message.text]), [['c-write', 'Comment added to ABC-1']])
+  await h.stop()
 })
