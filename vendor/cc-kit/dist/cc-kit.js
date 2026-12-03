@@ -7150,6 +7150,7 @@ var ccKit = (() => {
   function frameScriptUrl(raw) {
     if (typeof raw !== "string" || raw.length > 2048) return "";
     if (!/^[a-z][a-z0-9+.-]*:\/\/[^\s;,'"<>\\*]+$/i.test(raw)) return "";
+    if (/%2f|%5c/i.test(raw)) return "";
     const rest = raw.slice(raw.indexOf("://") + 3);
     const slash = rest.indexOf("/");
     if (slash <= 0 || rest.endsWith("/")) return "";
@@ -7465,6 +7466,7 @@ var ccKit = (() => {
   };
   var MIN_FRAME_HEIGHT = 24;
   var MAX_HEIGHTS_PER_LOAD = 120;
+  var QUIET_MS = 1e3;
   function mountOriginal(container, opts = {}) {
     const { doc } = env(opts);
     const parsed = (opts.parse || defaultParse2)(typeof opts.html === "string" ? opts.html : "");
@@ -7495,12 +7497,19 @@ var ccKit = (() => {
     let pending = null;
     let queued = false;
     let applied = 0;
+    let quiet = null;
     const apply = () => {
       queued = false;
       if (pending === null || applied >= MAX_HEIGHTS_PER_LOAD) return;
       applied++;
       frame.style.height = `${pending}px`;
       pending = null;
+    };
+    const timers = view && typeof view.setTimeout === "function" ? view : globalThis;
+    const settle = () => {
+      quiet = null;
+      applied = 0;
+      apply();
     };
     const onMessage = (e) => {
       if (!e || !frame.contentWindow || e.source !== frame.contentWindow) return;
@@ -7509,6 +7518,8 @@ var ccKit = (() => {
       const n = m.height;
       if (typeof n !== "number" || !Number.isFinite(n)) return;
       pending = Math.min(MAX_FRAME_HEIGHT, Math.max(MIN_FRAME_HEIGHT, Math.ceil(n)));
+      if (quiet !== null) timers.clearTimeout(quiet);
+      quiet = timers.setTimeout(settle, QUIET_MS);
       if (queued) return;
       queued = true;
       if (view && typeof view.requestAnimationFrame === "function") view.requestAnimationFrame(apply);
@@ -7534,6 +7545,8 @@ var ccKit = (() => {
         frame.setAttribute("srcdoc", built.html);
       },
       destroy() {
+        if (quiet !== null) timers.clearTimeout(quiet);
+        quiet = null;
         if (listening) {
           view.removeEventListener("message", onMessage);
           if (typeof frame.removeEventListener === "function") frame.removeEventListener("load", onLoad);
