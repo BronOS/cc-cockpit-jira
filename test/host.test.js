@@ -154,6 +154,7 @@ test('Open: the window starts at once (type, notes key, Open in Jira), then ever
   assert.equal(o.spec.file, 'panels/issue.html')
   assert.equal(o.spec.title, '◆ Jira', 'the source in the header; the issue is named in the page')
   assert.equal(o.spec.titleStyle, 'source')
+  assert.equal(o.spec.about, 'ABC-1: Checkout fails for EU cards', 'Discuss\'s About line names the issue')
   assert.deepEqual(o.spec.type, { name: 'inbox-item', data: { source: 'bronos.jira', id: 'ABC-1' } })
   assert.deepEqual(o.spec.notes, { key: 'jira:ABC-1' })
   // Ask (labelled, opens the drawer) and ↗ as a core icon in the header's icon group.

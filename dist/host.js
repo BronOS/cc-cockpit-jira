@@ -561,6 +561,13 @@ function start(ctx, io = {}) {
     return win.from ? `${mailLine(win.from.why)}\n\n${win.text}` : win.text
   }
 
+  /** "KEY: title" for the overlay spec's about (one plain line, at most 200 characters: core's limit). */
+  function aboutOf(key) {
+    const cached = S.cache && S.cache.issues && S.cache.issues[key]
+    const title = cached && typeof cached.summary === 'string' ? oneLine(cached.summary) : ''
+    return cut(title ? `${key}: ${title}` : key, 200)
+  }
+
   /** The overlay and its page helper; throws when the app refused `start` itself or is too old for copies. */
   function startWindow(key, from = null, sources = null, keep = false) {
     const handle = ctx.overlay.start({
@@ -570,6 +577,9 @@ function start(ctx, io = {}) {
       title: '◆ Jira',
       // Core draws the title as a source label (quiet, not the window's name); an older app drops the key.
       titleStyle: 'source',
+      // Names the window to Claude (Discuss's About line): "KEY: title". Set once at start, before the issue is read,
+      // so the title comes from the cache (a row clicked: always there), else the key alone.
+      about: aboutOf(key),
       size: 'large',
       // Opened from a mail: the mail plugin's item (its Mark read and Inbox's Done act on the mail); our own item
       // buttons do not show on it (ownItem: the item is not ours).
