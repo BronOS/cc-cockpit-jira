@@ -7159,7 +7159,7 @@ var ccKit = (() => {
     return raw.includes("?") || raw.includes("#") ? "" : raw;
   }
   var ORIGINAL_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'";
-  var BASE_CSS = ":where(:root){color-scheme:light;background:#fff;color:#202124}body{margin:0;padding:0;font:14px/1.5 Arial,Helvetica,sans-serif;overflow-wrap:break-word}img{max-width:100%}img[data-cc-pending]{outline:1px dashed #b4b4b4;outline-offset:-1px;color:#888;font-size:12px}img[data-cc-pending][data-minor]{visibility:hidden}";
+  var BASE_CSS = ":where(:root){color-scheme:light;background:#fff;color:#202124}body{margin:0;padding:0;font:14px/1.5 Arial,Helvetica,sans-serif;overflow-wrap:break-word}body.cc-kit-bare{padding:16px 20px}img{max-width:100%}img[data-cc-pending]{outline:1px dashed #b4b4b4;outline-offset:-1px;color:#888;font-size:12px}img[data-cc-pending][data-minor]{visibility:hidden}";
   var DROP2 = /* @__PURE__ */ new Set([
     "script",
     "template",
@@ -7324,6 +7324,8 @@ var ccKit = (() => {
     "datetime"
   ]);
   var ATTR_NAME = /^[a-z][a-z-]*$/;
+  var DESIGN_STYLE = /(?:^|;)\s*(?:width|min-width|max-width|background|background-color)\s*:/i;
+  var DESIGN_ATTRS = /* @__PURE__ */ new Set(["width", "bgcolor", "background"]);
   var HTML_NS2 = "http://www.w3.org/1999/xhtml";
   var MAX_DEPTH2 = 200;
   var MAX_NODES = 2e5;
@@ -7358,6 +7360,7 @@ var ccKit = (() => {
     let chars = 0;
     let blocks = 0;
     let pictures = 0;
+    let designed = false;
     let nodes = 0;
     let over = false;
     const attrsOf2 = (node) => {
@@ -7414,6 +7417,7 @@ var ccKit = (() => {
       for (const [name, value] of a) {
         if (!ATTRS.has(name) || !ATTR_NAME.test(name)) continue;
         if (value.length > (name === "style" ? MAX_STYLE_ATTR : MAX_ATTR2)) continue;
+        if (tag !== "img" && (DESIGN_ATTRS.has(name) || name === "style" && DESIGN_STYLE.test(value))) designed = true;
         out.push([name, value]);
       }
       if (tag === "img") {
@@ -7445,12 +7449,13 @@ var ccKit = (() => {
     };
     const body = write(root, 0);
     if (over) return null;
-    const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escAttr(measured ? `${ORIGINAL_CSP}; script-src ${measured}` : ORIGINAL_CSP)}"><meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light"><style>${BASE_CSS}</style>${css.map((t) => `<style>${t}</style>`).join("")}</head><body>${body}` + // The measuring script last, after the caller's markup (it runs once the body is parsed).
+    if (css.length > 0) designed = true;
+    const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escAttr(measured ? `${ORIGINAL_CSP}; script-src ${measured}` : ORIGINAL_CSP)}"><meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light"><style>${BASE_CSS}</style>${css.map((t) => `<style>${t}</style>`).join("")}</head><body${designed ? "" : ' class="cc-kit-bare"'}>${body}` + // The measuring script last, after the caller's markup (it runs once the body is parsed).
     (measured ? `<script src="${escAttr(measured)}"><\/script>` : "") + "</body></html>";
     if (html.length > MAX_FRAME_DOC) return null;
     const lines = Math.ceil(chars / ESTIMATE_CHARS_PER_LINE);
     const estimate = Math.max(ESTIMATE_MIN_PX, Math.round(ESTIMATE_BASE_PX + lines * ESTIMATE_LINE_PX + blocks * ESTIMATE_BLOCK_PX + pictures));
-    return { html, links: [...links].map(([href, text2]) => ({ href, text: text2 })), assets, measured: !!measured, estimate };
+    return { html, links: [...links].map(([href, text2]) => ({ href, text: text2 })), assets, measured: !!measured, estimate, designed };
   }
 
   // src/original-frame.mjs
