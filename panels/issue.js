@@ -33,7 +33,7 @@ let mounted = []
 let tabs = null
 let reply = null // the Reply tab's parts, while drawn
 let lastReply = null // the host's last form message (drawn again with each state)
-let wanted = null // a tab the host asked to open before the drawer was drawn
+let wanted = null // a tab (true: the last one) the drawer is to open on once drawn: asked for while none was drawn
 let noteCount = 0 // the notes' count (the Notes tab's label), kept over a redraw
 let chosenTab = null // the drawer tab the person last clicked on this screen (the Ask button opens on it), over a redraw
 let keptDrawer = null // the drawer as it was before a Loading… (a Post's re-read): drawn again with the next state
@@ -82,10 +82,17 @@ ccKit.connect({
 })
 
 function onDrawer(m) {
-  const a = drawerAction(m, Boolean(tabs && tabs.isOpen()))
+  // No drawer drawn (before the first state, or during a Post's re-read): the drawer the person sees next is the one
+  // wanted, else the one kept over the Loading…, so a header Ask toggles that one, not a closed one.
+  const openNow = tabs ? tabs.isOpen() : Boolean(wanted || (keptDrawer && keptDrawer.open))
+  const a = drawerAction(m, openNow)
   if (!a) return
   if (!tabs) {
-    if (a.open !== undefined) wanted = a.open
+    if (a.close) {
+      wanted = null
+      if (keptDrawer) keptDrawer = { ...keptDrawer, open: false }
+      ccPanel.post({ type: 'drawerOpen', open: false })
+    } else wanted = a.open === undefined ? true : a.open // true: open on the last tab
     return
   }
   if (a.close) tabs.close()
@@ -145,7 +152,7 @@ function draw(s) {
   if (canWrite) {
     const pane = el('div')
     // `word`: the kit's Ask says "Ask about this issue" (an older kit ignores it and says "document").
-    ask = ccKit.mountAsk(pane, { about: `About: ${s.key || 'this issue'}`, word: 'issue', canContinue: init.access === 'owner' })
+    ask = ccKit.mountAsk(pane, { word: 'issue', canContinue: init.access === 'owner' })
     mounted.push(ask)
     if (ask.el) list.push({ id: 'ask', label: 'Ask', panel: pane })
   }
@@ -192,7 +199,7 @@ function draw(s) {
       },
     })
     mounted.push(tabs)
-    if (wanted) tabs.open(wanted)
+    if (wanted) tabs.open(typeof wanted === 'string' ? wanted : undefined)
     else if (was && was.open) tabs.open(was.tab)
     wanted = null
     // A read copy has no header buttons (the app shows them to the views that may write): its own Notes toggle.

@@ -543,7 +543,9 @@ test('Ask is pressed while a writer\'s drawer is open (the page says so); a read
   o.send({ type: 'drawerOpen', open: true }, OWNER)
   await until(() => ask().pressed === true)
   assert.equal(ask().label, '✦ Ask')
-  o.send({ type: 'drawerOpen', open: 'yes' }, OWNER)
+  o.send({ type: 'drawerOpen', open: 'yes' }, OWNER) // not a boolean: ignored
+  await new Promise((r) => setTimeout(r, 5))
+  assert.equal(ask().pressed, true, 'a malformed report changes nothing')
   o.send({ type: 'drawerOpen', open: false }, OWNER)
   await until(() => ask().pressed === undefined)
   await h.stop()

@@ -67,8 +67,14 @@ class Node {
   removeEventListener(type, fn) { this.listeners.set(type, (this.listeners.get(type) || []).filter((f) => f !== fn)) }
   click() { for (const fn of [...(this.listeners.get('click') || [])]) fn({ type: 'click', target: this }) }
   *all() { for (const c of this.childNodes) { if (c.nodeType === 1) { yield c; yield* c.all() } } }
-  querySelector() { return null }
-  querySelectorAll() { return [] }
+  // Only the selector the page uses for See …: [data-part="…"].
+  querySelectorAll(sel) {
+    const m = /^\[data-part="([^"]+)"\]$/.exec(sel)
+    return m ? [...this.all()].filter((n) => n.getAttribute('data-part') === m[1]) : []
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null }
+  scrollIntoView(o) { this.scrolled = o }
+  animate(keyframes, ms) { (this.animations || (this.animations = [])).push({ keyframes, ms }) }
 }
 
 function fakeDocument() {
@@ -107,7 +113,15 @@ function loadPage() {
   sandbox.ccKit = {
     features: () => ({}),
     connect: (handlers) => (kit.handlers = handlers),
-    renderDocument: () => ({ destroy() {} }),
+    // Each data-part in the html becomes an element in the box (enough for See … to find its entry).
+    renderDocument: (box, d) => {
+      for (const m of String((d && d.html) || '').matchAll(/data-part="([^"]+)"/g)) {
+        const n = document.createElement('div')
+        n.setAttribute('data-part', m[1])
+        box.appendChild(n)
+      }
+      return { destroy() {} }
+    },
     mountAsk: part,
     mountNotes: (el, o) => (mounted.notes.push(o), part()),
     mountGlobalNote: (el, o) => (mounted.global.push(o), part()),
@@ -230,4 +244,41 @@ test('a toast from the host shows at the foot as text, then hides', async () => 
   assert.equal(t.textContent, '<b>Marked unread</b>', 'text, never markup')
   p.timers.at(-1)()
   assert.equal(t.hidden, true)
+})
+
+
+test('a header Ask during a Post\'s re-read toggles the drawer the person will see: an open one closes', () => {
+  const p = loadPage()
+  p.kit.init({ access: 'owner', tab: 'ask', features: {} })
+  p.kit.state(STATE)
+  p.kit.drawer({ toggle: true })
+  p.tab('reply').click()
+  p.kit.loading() // the Post's re-read
+  p.kit.drawer({ toggle: true }) // the person closes it meanwhile
+  assert.equal(p.posts.filter((m) => m.type === 'drawerOpen').at(-1).open, false, 'Ask no longer pressed')
+  p.kit.state(STATE)
+  assert.equal(p.isOpen(), false, 'the close is kept')
+  p.kit.loading()
+  p.kit.drawer({ toggle: true }) // and a closed one opens, on the last tab
+  p.kit.state(STATE)
+  assert.equal(p.isOpen(), true)
+  assert.equal(p.selected(), 'reply')
+})
+
+test('See the comment ↓ centres the entry and flashes an amber outline that fades in 1.4 s', () => {
+  const p = loadPage()
+  p.kit.init({ access: 'owner', tab: 'ask', features: {} })
+  p.kit.state({ ...STATE, html: '<div data-part="comment-10001"><p>x</p></div>', banner: { why: 'Ann Smith commented', at: Date.now() - 60000, target: { kind: 'comment', part: 'comment-10001' } } })
+  const main = p.document.getElementById('main')
+  const banner = main.childNodes.find((n) => n.className === 'mail-banner')
+  const link = [...banner.all()].find((n) => n.tagName === 'BUTTON')
+  assert.equal(link.textContent, 'See the comment ↓')
+  const target = [...main.all()].find((n) => n.getAttribute('data-part') === 'comment-10001')
+  link.click()
+  assert.equal(target.scrolled.block, 'center')
+  assert.equal(target.animations.length, 1)
+  const { keyframes, ms } = target.animations[0]
+  assert.equal(ms, 1400)
+  assert.match(keyframes[0].outline, /#e0af68/)
+  assert.match(keyframes.at(-1).outline, /transparent/)
 })
