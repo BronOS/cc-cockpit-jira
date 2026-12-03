@@ -939,6 +939,12 @@ function start(ctx, io = {}) {
    */
   function overlayButtons(info) {
     const item = ownItem(info)
+    // Only the screen that clicked hears the toast (the mock-up's "Marked unread"; Mark read closes the window).
+    const toast = (from, text) => {
+      const win = windows.get(item.id)
+      if (!win || win.ended || !from || typeof from.view !== 'string') return
+      for (const c of win.page.copies()) if (c.from && c.from.view === from.view) win.page.post(c.copy, { type: 'toast', text })
+    }
     if (!item) return []
     const run = async (action) => {
       const r = await feedAct(item.id, action)
@@ -956,8 +962,9 @@ function start(ctx, io = {}) {
         id: a.id,
         label: a.label,
         ...(ITEM_ICONS[a.id] ? { icon: ITEM_ICONS[a.id], slot: 'icon' } : {}),
-        run: async () => {
+        run: async (_overlay, from) => {
           await run(a.id)
+          if (a.id === 'markUnread') toast(from, 'Marked unread')
           return close && a.id === 'markRead' ? { close: true } : undefined
         },
       }))

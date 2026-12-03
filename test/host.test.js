@@ -651,3 +651,24 @@ test('overlay buttons: a refused Mark read throws and closes nothing', async () 
   assert.equal(ctx.lastState().notice.kind, 'error')
   await h.stop()
 })
+
+
+test('overlay buttons: Mark unread shows "Marked unread" in the window, on the screen that clicked only', async () => {
+  const { ctx, h } = boot()
+  await h.pollNow('test')
+  const o = await openWindow(ctx, 'ABC-1', OWNER)
+  o.connect(READER)
+  await until(() => kitView(o, 'c-owner').phase === 'ready')
+  const provider = ctx.buttonProviders[0].provider
+  let [b] = await provider(ITEM('ABC-1'))
+  if (b.id === 'markRead') {
+    await b.run(ITEM('ABC-1'), OWNER)
+    ;[b] = await provider(ITEM('ABC-1'))
+  }
+  assert.equal(b.id, 'markUnread')
+  const toasts = () => o.posts.filter((p) => p.message && p.message.type === 'toast')
+  assert.equal(toasts().length, 0, 'Mark read says nothing (it closes the window)')
+  assert.equal(await b.run(ITEM('ABC-1'), OWNER), undefined, 'Mark unread keeps the window open')
+  assert.deepEqual(toasts().map((p) => [p.copy, p.message.text]), [['c-owner', 'Marked unread']])
+  await h.stop()
+})

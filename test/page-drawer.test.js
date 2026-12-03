@@ -94,7 +94,8 @@ function loadPage() {
   const document = fakeDocument()
   const posts = []
   const ccPanel = { post: (m) => posts.push(m) }
-  const sandbox = { document, ccPanel, console }
+  const timers = []
+  const sandbox = { document, ccPanel, console, setTimeout: (fn) => timers.push(fn), clearTimeout: () => {} }
   sandbox.globalThis = sandbox
   vm.createContext(sandbox)
   const vendor = path.join(__dirname, '../vendor/cc-kit/dist/cc-kit.js')
@@ -121,6 +122,7 @@ function loadPage() {
   const q = (pred) => [...side.all()].find(pred) || null
   return {
     document,
+    timers,
     kit: kit.handlers,
     posts,
     tab: (id) => q((n) => n.getAttribute('data-tab') === id),
@@ -207,4 +209,17 @@ test('Reply as the mock-up: "Comment on KEY", the field, Status (the issue\'s ow
   const select = [...kids[2].all()].find((n) => n.tagName === 'SELECT')
   assert.deepEqual(select.childNodes.map((o) => o.textContent), ['In Progress', 'Done', 'Resolved (Resolve) — needs fields'])
   assert.equal(foot.childNodes[0].textContent, 'Comment')
+})
+
+
+test('a toast from the host shows at the foot as text, then hides', async () => {
+  const p = loadPage()
+  p.kit.init({ access: 'owner', tab: 'ask', features: {} })
+  p.kit.state(STATE)
+  p.kit.message({ type: 'toast', text: '<b>Marked unread</b>' })
+  const t = p.document.getElementById('toast')
+  assert.equal(t.hidden, false)
+  assert.equal(t.textContent, '<b>Marked unread</b>', 'text, never markup')
+  p.timers.at(-1)()
+  assert.equal(t.hidden, true)
 })

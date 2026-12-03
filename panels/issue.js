@@ -36,11 +36,18 @@ let lastReply = null // the host's last form message (drawn again with each stat
 let wanted = null // a tab the host asked to open before the drawer was drawn
 let noteCount = 0 // the notes' count (the Notes tab's label), kept over a redraw
 let chosenTab = null // the drawer tab the person last clicked on this screen (the Ask button opens on it), over a redraw
+let keptDrawer = null // the drawer as it was before a Loading… (a Post's re-read): drawn again with the next state
 
 // A redraw (a new state: the issue read again after a Post, a newer mail's banner) keeps the drawer as the person
 // left it on this screen: open or closed, on the same tab.
 function drawerState() {
   return tabs ? { open: tabs.isOpen(), tab: tabs.selected() } : null
+}
+
+/** The room the page's CSS makes beside an open drawer (#app.drawer-open). */
+function setPushed(open) {
+  const app = $('app')
+  if (app) app.classList[open ? 'add' : 'remove']('drawer-open')
 }
 
 function reset() {
@@ -51,7 +58,7 @@ function reset() {
   main.replaceChildren()
   side.replaceChildren()
   side.hidden = true
-  $('app').classList.remove('drawer-open')
+  setPushed(false)
 }
 
 ccKit.connect({
@@ -59,10 +66,13 @@ ccKit.connect({
     init = info
   },
   loading() {
+    // A Post reads the issue again as loading() then state(): keep the drawer over the Loading… in between.
+    keptDrawer = drawerState() || keptDrawer
     reset()
     main.append(el('p', { class: 'muted' }, 'Loading…'))
   },
   failed(f) {
+    keptDrawer = drawerState() || keptDrawer
     reset()
     mounted.push(ccKit.mountError(main, { message: f.message, retry: f.retry }))
   },
@@ -103,10 +113,10 @@ function drawBanner(b, boxes) {
   const target = v.link ? find(`[data-part="${v.link.part}"]`)[0] || null : null
   if (target) {
     const link = el('button', { type: 'button', class: 'link' }, v.link.label)
+    // As the mock-up: the entry centred, an amber outline fading out in about 1.4 s.
     link.addEventListener('click', () => {
-      for (const o of find('.see-target')) o.classList.remove('see-target')
-      target.classList.add('see-target')
-      target.scrollIntoView({ block: 'start', behavior: 'smooth' })
+      target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      if (typeof target.animate === 'function') target.animate([{ outline: '2px solid #e0af68', outlineOffset: '3px' }, { outline: '2px solid transparent', outlineOffset: '3px' }], 1400)
     })
     n.append(link)
   }
@@ -114,7 +124,8 @@ function drawBanner(b, boxes) {
 }
 
 function draw(s) {
-  const was = drawerState()
+  const was = drawerState() || keptDrawer
+  keptDrawer = null
   reset()
   if (!s || typeof s !== 'object') return
   const assets = {}
@@ -178,7 +189,7 @@ function draw(s) {
       },
       onOpenChange: (open) => {
         // The open drawer pushes the issue over (the page's CSS makes room beside it) instead of covering it.
-        $('app').classList.toggle('drawer-open', open)
+        setPushed(open)
         if (open && tabs.selected() === 'reply') ccPanel.post({ type: 'replyOpen' })
         // The host presses the header's Ask while the drawer is open.
         ccPanel.post({ type: 'drawerOpen', open })
@@ -209,11 +220,27 @@ function onHost(m) {
     if (reply) drawReply(m)
   } else if (m.type === 'replyNote' && reply) {
     line(reply.message, typeof m.text === 'string' ? m.text : '', 'error')
+  } else if (m.type === 'toast' && typeof m.text === 'string') {
+    showToast(m.text)
   } else if (m.type === 'select') {
     // A draft (ccc jira update) or a Reply click elsewhere: the drawer opens on that tab (onOpenChange and
     // onSelect tell the host when Reply shows).
     onDrawer(m)
   }
+}
+
+/** A short line at the foot of the window (the mock-up's toast), gone after about 2 s; text only. */
+let toastTimer = null
+function showToast(text) {
+  let t = $('toast')
+  if (!t) {
+    t = el('div', { id: 'toast', role: 'status' })
+    $('app').append(t)
+  }
+  t.textContent = text.slice(0, 200)
+  t.hidden = false
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => (t.hidden = true), 2200)
 }
 
 // ---- Reply ----
