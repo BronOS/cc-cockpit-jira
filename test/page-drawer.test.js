@@ -216,7 +216,7 @@ test('Notes name the issue, and say "You" for the viewer\'s own (the kit\'s word
   assert.equal(p.mounted.global.length, 0, 'no separate note for Claude: Notes\' own field')
 })
 
-test('Reply as the mock-up: "Comment on KEY", the field, Status (the issue\'s own first), the button at the foot', () => {
+test('Reply: "Comment on KEY" then the field ends the body; Status (the issue\'s own first) left of the button in the foot', () => {
   const p = loadPage()
   p.kit.init({ access: 'owner', tab: 'reply', features: {} })
   p.kit.state(STATE)
@@ -228,11 +228,12 @@ test('Reply as the mock-up: "Comment on KEY", the field, Status (the issue\'s ow
   assert.equal(body.className, 'reply-body')
   assert.equal(foot.className, 'reply-foot')
   const kids = body.childNodes.filter((n) => !n.hidden)
-  assert.deepEqual(kids.map((n) => n.tagName + (n.className ? '.' + n.className : '')), ['P.reply-label', 'TEXTAREA.reply', 'DIV.reply-row', 'P.help'])
+  assert.deepEqual(kids.map((n) => n.tagName + (n.className ? '.' + n.className : '')), ['P.reply-label', 'P.help', 'TEXTAREA.reply'])
   assert.equal(kids[0].textContent, 'Comment on ABC-1')
-  const select = [...kids[2].all()].find((n) => n.tagName === 'SELECT')
+  assert.deepEqual(foot.childNodes.map((n) => n.tagName + (n.className ? '.' + n.className : '')), ['DIV.reply-row', 'BUTTON.primary'])
+  const select = [...foot.childNodes[0].all()].find((n) => n.tagName === 'SELECT')
   assert.deepEqual(select.childNodes.map((o) => o.textContent), ['In Progress', 'Done', 'Resolved (Resolve) — needs fields'])
-  assert.equal(foot.childNodes[0].textContent, 'Comment')
+  assert.equal(foot.childNodes[1].textContent, 'Comment')
 })
 
 

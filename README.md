@@ -196,8 +196,8 @@ transition's own screen fields).
 
 **The Reply tab** (0.9.0; 0.8.0 had a separate reply page). The issue window's side tab, opened by the
 row's **Reply** button (hover, like Discuss), by choosing the tab, and by `ccc jira update` in draft mode
-(a draft opens the window on Reply). It shows "Comment on KEY", the comment box, then **Status** (the
-issue's own status first, then the statuses Jira allows a move to, read fresh when the tab is first
+(a draft opens the window on Reply). It shows "Comment on KEY" and the comment box; **Status** sits in the foot
+row, left of the button (the issue's own status first, then the statuses Jira allows a move to, read fresh when the tab is first
 opened; one that needs fields, such as a resolution screen, is listed but disabled: open it in Jira). The comment
 is plain text: a blank line starts a paragraph, a single line break stays a line break, nothing is
 formatting, no mentions, at most 32,000 characters. One button at the foot of the drawer, its label from what you chose: **Comment**,

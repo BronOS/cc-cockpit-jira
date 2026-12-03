@@ -273,8 +273,10 @@ function buildReply(pane, s) {
   r.send = el('button', { type: 'button', class: 'primary', disabled: '' }, 'Comment')
   r.statusRow = el('div', { class: 'reply-row' }, el('label', { for: 'move' }, 'Status'), r.move)
   // As the mock-up's Reply: "Comment on KEY", the field, Status below it, and the one button pinned at the foot.
-  r.body = el('div', { class: 'reply-body' }, el('p', { class: 'reply-label' }, `Comment on ${s.key || 'the issue'}`), r.marker, r.asked, r.message, r.steps, r.comment, r.count, r.statusRow, r.needsFields)
-  r.foot = el('div', { class: 'reply-foot' }, r.send)
+  // The body ends with the comment field (its count shows under it only near the limit); Status sits in the foot
+  // row, left of the button, on one line at the drawer's width (the person's layout on the built app).
+  r.body = el('div', { class: 'reply-body' }, el('p', { class: 'reply-label' }, `Comment on ${s.key || 'the issue'}`), r.marker, r.asked, r.message, r.steps, r.needsFields, r.comment, r.count)
+  r.foot = el('div', { class: 'reply-foot' }, r.statusRow, r.send)
   r.form = el('div', { class: 'reply-form', hidden: '' }, r.body, r.foot)
   pane.classList.add('reply-pane')
   pane.append(r.loading, r.failed, r.retry, r.form)
