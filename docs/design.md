@@ -136,7 +136,7 @@ errors (auth, network) as a notice.
 
 - One perView overlay per issue (`panels/issue.html`, `kind: 'html'`, `size: 'large'`), started before the
   issue is read: `notes: { key: 'jira:<KEY>' }` (core keeps the notes, D14 keeps Ask sessions), type
-  `inbox-item { source: 'bronos.jira', id }`, title "◆ Jira" (the source; the page names the issue), header buttons: from a mail first `show-issue` "◆ Issue KEY"
+  `inbox-item { source: 'bronos.jira', id }`, title "◆ Jira" with `titleStyle: 'source'` (the source; the page names the issue; an older app drops the key), header buttons: from a mail first `show-issue` "◆ Issue KEY"
   (`slot: 'start'`, `pressed: true`, a press does nothing: the issue half of the issue / mail switch, beside Gmail's
   "The mail"), then `ask` "✦ Ask" (`pressed` while the drawer is open: the page posts `drawerOpen` from the kit's onOpenChange and the
   last writer view's report wins, exact for one screen; no slot; "✦ Ask · N notes" from

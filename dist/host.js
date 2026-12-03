@@ -568,6 +568,8 @@ function start(ctx, io = {}) {
       file: 'panels/issue.html',
       // The source, as the mock-up's header says it: the issue itself is named in the page (key above its title).
       title: '◆ Jira',
+      // Core draws the title as a source label (quiet, not the window's name); an older app drops the key.
+      titleStyle: 'source',
       size: 'large',
       // Opened from a mail: the mail plugin's item (its Mark read and Inbox's Done act on the mail); our own item
       // buttons do not show on it (ownItem: the item is not ours).
