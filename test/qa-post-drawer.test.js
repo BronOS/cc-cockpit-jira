@@ -1,0 +1,141 @@
+'use strict'
+// QA: the drawer across a Post's re-read. The host reads the issue again after a Post as loading() then state()
+// (dist/host.js loadWindow), so the page must keep the drawer over both. Harness copied from page-drawer.test.js: the real page script (panels/issue.js) and the
+// real vendored kit's side tabs, in a small fake DOM (node:test has no browser). The rest of the kit is stubbed.
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const vm = require('node:vm')
+
+class Node {
+  constructor(doc, type, tag) {
+    this.ownerDocument = doc
+    this.nodeType = type
+    this.tagName = tag
+    this.childNodes = []
+    this.parentNode = null
+    this.attrs = new Map()
+    this.listeners = new Map()
+    this.text = ''
+  }
+  get firstChild() { return this.childNodes[0] || null }
+  get id() { return this.attrs.get('id') || '' }
+  get hidden() { return this.attrs.has('hidden') }
+  set hidden(on) { if (on) this.attrs.set('hidden', ''); else this.attrs.delete('hidden') }
+  get className() { return this.attrs.get('class') || '' }
+  set className(v) { this.attrs.set('class', String(v)) }
+  get textContent() { return this.nodeType === 3 ? this.text : this.childNodes.map((c) => c.textContent).join('') }
+  set textContent(v) { this.replaceChildren(this.ownerDocument.createTextNode(String(v))) }
+  get classList() {
+    const names = () => this.className.split(/\s+/).filter(Boolean)
+    return {
+      add: (n) => (this.className = [...names().filter((c) => c !== n), n].join(' ')),
+      remove: (n) => (this.className = names().filter((c) => c !== n).join(' ')),
+      contains: (n) => names().includes(n),
+    }
+  }
+  setAttribute(k, v) { this.attrs.set(k, String(v)) }
+  getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null }
+  removeAttribute(k) { this.attrs.delete(k) }
+  appendChild(c) {
+    if (c.parentNode) c.parentNode.removeChild(c)
+    c.parentNode = this
+    this.childNodes.push(c)
+    return c
+  }
+  append(...kids) { for (const k of kids) this.appendChild(typeof k === 'string' ? this.ownerDocument.createTextNode(k) : k) }
+  insertBefore(c, ref) {
+    if (c.parentNode) c.parentNode.removeChild(c)
+    const i = this.childNodes.indexOf(ref)
+    c.parentNode = this
+    this.childNodes.splice(i < 0 ? this.childNodes.length : i, 0, c)
+    return c
+  }
+  removeChild(c) {
+    this.childNodes = this.childNodes.filter((x) => x !== c)
+    c.parentNode = null
+    return c
+  }
+  replaceChildren(...kids) {
+    for (const c of [...this.childNodes]) this.removeChild(c)
+    this.append(...kids)
+  }
+  addEventListener(type, fn) { (this.listeners.get(type) || this.listeners.set(type, []).get(type)).push(fn) }
+  removeEventListener(type, fn) { this.listeners.set(type, (this.listeners.get(type) || []).filter((f) => f !== fn)) }
+  click() { for (const fn of [...(this.listeners.get('click') || [])]) fn({ type: 'click', target: this }) }
+  *all() { for (const c of this.childNodes) { if (c.nodeType === 1) { yield c; yield* c.all() } } }
+  querySelector() { return null }
+  querySelectorAll() { return [] }
+}
+
+function fakeDocument() {
+  const doc = {
+    createElement: (tag) => new Node(doc, 1, tag.toUpperCase()),
+    createTextNode: (t) => Object.assign(new Node(doc, 3, '#text'), { text: String(t) }),
+    getElementById: (id) => [...doc.body.all()].find((n) => n.id === id) || null,
+  }
+  doc.body = doc.createElement('body')
+  const app = doc.createElement('div')
+  for (const id of ['main', 'side']) {
+    const n = doc.createElement('div')
+    n.setAttribute('id', id)
+    app.appendChild(n)
+  }
+  doc.body.appendChild(app)
+  return doc
+}
+
+/** The page in a fresh context: the real kit's mountSideTabs, the rest of the kit stubbed; `kit` is what connect got. */
+function loadPage() {
+  const document = fakeDocument()
+  const posts = []
+  const ccPanel = { post: (m) => posts.push(m) }
+  const sandbox = { document, ccPanel, console }
+  sandbox.globalThis = sandbox
+  vm.createContext(sandbox)
+  const vendor = path.join(__dirname, '../vendor/cc-kit/dist/cc-kit.js')
+  vm.runInContext(fs.readFileSync(vendor, 'utf8') + '\n;globalThis.__realKit = ccKit', sandbox, { filename: vendor })
+  const real = sandbox.__realKit
+  const part = () => ({ el: document.createElement('div'), destroy() {} })
+  const kit = {}
+  sandbox.ccKit = {
+    features: () => ({}),
+    connect: (handlers) => (kit.handlers = handlers),
+    renderDocument: () => ({ destroy() {} }),
+    mountAsk: part,
+    mountNotes: part,
+    mountGlobalNote: part,
+    mountSelectionMenu: part,
+    mountError: part,
+    mountSideTabs: (...a) => real.mountSideTabs(...a),
+  }
+  for (const f of ['bannerlogic.js', 'replylogic.js', 'issue.js']) {
+    const file = path.join(__dirname, '../panels', f)
+    vm.runInContext(fs.readFileSync(file, 'utf8'), sandbox, { filename: file })
+  }
+  const side = document.getElementById('side')
+  const q = (pred) => [...side.all()].find(pred) || null
+  return {
+    kit: kit.handlers,
+    posts,
+    tab: (id) => q((n) => n.getAttribute('data-tab') === id),
+    selected: () => { const b = q((n) => n.getAttribute('role') === 'tab' && n.getAttribute('aria-selected') === 'true'); return b && b.getAttribute('data-tab') },
+    isOpen: () => { const d = q((n) => n.classList.contains('cc-kit-drawer')); return Boolean(d) && !d.hidden },
+  }
+}
+
+const STATE = { key: 'ABC-1', html: '<p>x</p>', reply: true }
+
+test('qa: after a Post (loading, then the issue again) the drawer is still open on Reply', () => {
+  const p = loadPage()
+  p.kit.init({ access: 'owner', tab: 'ask', features: {} })
+  p.kit.state(STATE)
+  p.kit.drawer({ toggle: true })
+  p.tab('reply').click()
+  assert.equal(p.isOpen(), true)
+  p.kit.loading() // the host: the issue is being read again
+  p.kit.state(STATE)
+  assert.equal(p.isOpen(), true, 'the person still sees the Reply tab and what it says about the Post')
+  assert.equal(p.selected(), 'reply')
+})
