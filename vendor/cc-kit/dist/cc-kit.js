@@ -7024,6 +7024,14 @@ var ccKit = (() => {
       if (!drawer) toggleClass(el, "cc-kit-tabs-open", byUser);
       if (typeof opts.onSelect === "function") opts.onSelect(id, byUser);
     };
+    const goneClosed = () => {
+      if (!drawer || !open) return;
+      open = false;
+      show(el, false);
+      toggleClass(el, "cc-kit-drawer-open", false);
+      if (doc.documentElement) toggleClass(doc.documentElement, "cc-kit-drawer-pushed", false);
+      if (typeof opts.onOpenChange === "function") opts.onOpenChange(false, false);
+    };
     const setOpen = (on, byUser) => {
       if (!drawer || on === open) return;
       open = on;
@@ -7055,6 +7063,8 @@ var ccKit = (() => {
       listen(x, "click", () => setOpen(false, true), offs);
       bar.appendChild(x);
       show(el, false);
+      const view = doc.defaultView;
+      if (view && typeof view.addEventListener === "function") listen(view, "pagehide", goneClosed, offs);
     } else {
       listen(back, "click", () => toggleClass(el, "cc-kit-tabs-open", false), offs);
     }
@@ -7088,7 +7098,7 @@ var ccKit = (() => {
       },
       destroy() {
         for (const o of offs.splice(0)) o();
-        if (drawer && open && doc.documentElement) toggleClass(doc.documentElement, "cc-kit-drawer-pushed", false);
+        goneClosed();
         if (el.parentNode) el.parentNode.removeChild(el);
       }
     };
