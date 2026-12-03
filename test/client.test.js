@@ -1,7 +1,7 @@
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { createClient } = require('../dist/lib/client')
+const { createClient, sprintName } = require('../dist/lib/client')
 const { fakeJira, picture, SITE, GATEWAY, MEDIA, EMAIL, TOKEN, fixture } = require('./fakes')
 
 const make = (jira, tokenKind) => createClient({ site: SITE, email: EMAIL, token: TOKEN, tokenKind, fetch: jira.fetch })
@@ -168,4 +168,42 @@ test('issue(key, signal, { lastComments: 2 }): the newest 2 from one /comment pa
   const pages = jira.calls.filter((c) => c.url.includes('/comment'))
   assert.equal(pages.length, 1)
   assert.equal(new URL(pages[0].url).searchParams.get('startAt'), '3')
+})
+
+
+test('Sprint: the site\'s Sprint field is looked up once and the issue read names the active sprint', async () => {
+  const FIELDS = [{ id: 'customfield_10020', name: 'Sprint', custom: true, schema: { custom: 'com.pyxis.greenhopper.jira:gh-sprint' } }, { id: 'summary', name: 'Summary', schema: {} }]
+  const raw = fixture('issue-ABC-1.json')
+  raw.fields.customfield_10020 = [{ name: 'Sprint 47', state: 'closed' }, { name: 'Sprint 48', state: 'active' }, { name: 'Sprint 49', state: 'future' }]
+  const jira = fakeJira({ fields: FIELDS, issues: { 'ABC-1': raw } })
+  const c = make(jira)
+  const got = await c.issue('ABC-1')
+  assert.equal(got.sprint, 'Sprint 48')
+  const read = jira.calls.find((x) => x.url.includes('/rest/api/3/issue/ABC-1?'))
+  assert.match(new URL(read.url).searchParams.get('fields'), /,customfield_10020$/)
+  await c.issue('ABC-1')
+  assert.equal(jira.calls.filter((x) => x.url.endsWith('/rest/api/3/field')).length, 1, 'looked up once')
+  // The lean read (another plugin's summary) neither looks it up nor asks for it.
+  const lean = fakeJira({ fields: FIELDS, issues: { 'ABC-1': raw } })
+  await make(lean).issue('ABC-1', undefined, { changelog: false, lastComments: 2 })
+  assert.equal(lean.calls.filter((x) => x.url.endsWith('/rest/api/3/field')).length, 0)
+})
+
+test('Sprint: no Sprint field (or the lookup failed) reads the issue as before', async () => {
+  for (const opts of [{}, { failFields: 500 }]) {
+    const jira = fakeJira(opts)
+    const got = await make(jira).issue('ABC-1')
+    assert.equal(got.sprint, undefined)
+    const read = jira.calls.find((x) => x.url.includes('/rest/api/3/issue/ABC-1?'))
+    assert.ok(!new URL(read.url).searchParams.get('fields').includes('customfield'))
+  }
+})
+
+test('sprintName: active, else future, else the last; one plain line, cut at 60', () => {
+  assert.equal(sprintName([{ name: 'A', state: 'closed' }, { name: 'B', state: 'future' }]), 'B')
+  assert.equal(sprintName([{ name: 'A', state: 'closed' }, { name: 'C', state: 'closed' }]), 'C')
+  assert.equal(sprintName([]), '')
+  assert.equal(sprintName(null), '')
+  assert.equal(sprintName([{ name: 'x\ny\tz', state: 'active' }]), 'x y z')
+  assert.equal(sprintName([{ name: 'n'.repeat(80), state: 'active' }]).length, 60)
 })

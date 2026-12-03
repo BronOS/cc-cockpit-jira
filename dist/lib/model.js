@@ -128,6 +128,8 @@ function compact(raw, me, size = 'cache') {
     description: cut(adfToText(f.description), lim.description),
     events: events.slice(-lim.events),
     attachments: attachmentsOf(raw),
+    // The sprint's name (lib/client.js reads the site's Sprint field for the full read), when there is one.
+    ...(typeof raw.sprint === 'string' && raw.sprint ? { sprint: raw.sprint } : {}),
     full: true,
   }
 }

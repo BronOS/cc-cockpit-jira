@@ -64,6 +64,9 @@ function fakeJira(opts = {}) {
       throw new Error(`fake jira: unexpected host ${u.origin}`)
     }
     if (rest === '/rest/api/3/myself') return json(fixture('myself.json'))
+    // The site's fields (the client looks up the Sprint field once): `opts.fields`, else none (a site without
+    // Jira Software); `opts.failFields` answers with that status.
+    if (rest === '/rest/api/3/field') return opts.failFields ? json({ errorMessages: ['nope'] }, opts.failFields) : json(opts.fields || [])
     const att = rest.match(/^\/rest\/api\/3\/attachment\/content\/(\d+)$/)
     if (att) {
       if (!opts.attachments || !opts.attachments[att[1]]) return json({ errorMessages: ['no such attachment'] }, 404)

@@ -1,7 +1,7 @@
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { initials, avatarTone, AVATAR_TONES, seeTarget, commentPart, HEAD_PART, MAIL_SLACK_MS, issueDetails, issueDocument, attachmentUrl, fmtSize, HTML_MAX_BYTES, statusTone, priorityTone } = require('../dist/lib/document')
+const { relTime, initials, avatarTone, AVATAR_TONES, seeTarget, commentPart, HEAD_PART, MAIL_SLACK_MS, issueDetails, issueDocument, attachmentUrl, fmtSize, HTML_MAX_BYTES, statusTone, priorityTone } = require('../dist/lib/document')
 const { compact } = require('../dist/lib/model')
 const { fixture, ME, SITE } = require('./fakes')
 
@@ -187,7 +187,7 @@ test('banner: what the page draws from state.banner; a bad target has no link, a
   const now = Date.parse('2026-12-02T12:00:00Z')
   assert.deepEqual(bannerView({ why: 'Ann Smith commented', at: now - 2 * 3600000, target: { kind: 'comment', part: 'comment-101', isNew: true } }, now), {
     why: 'Ann Smith commented',
-    age: '2 h ago',
+    age: '2h ago',
     link: { label: 'See the comment ↓', part: 'comment-101' },
   })
   assert.deepEqual(bannerView({ why: 'Ann moved it', at: now, target: { kind: 'change', part: 'issue-head', isNew: true } }, now).link, { label: 'See the change ↓', part: 'issue-head' })
@@ -195,7 +195,7 @@ test('banner: what the page draws from state.banner; a bad target has no link, a
   // A part name that is not one never reaches a selector.
   for (const part of ['"]', 'Comment-1', 'a b', '', 'x'.repeat(41)]) assert.equal(bannerView({ why: 'x', at: now, target: { kind: 'comment', part } }, now).link, null, part)
   for (const b of [null, undefined, {}, { why: '' }, { why: 3 }, 'x']) assert.equal(bannerView(b, now), null)
-  assert.deepEqual([0, 59, 60, 3599, 3600, 86399, 86400, 172800, 7 * 86400].map((s) => ageText(now - s * 1000, now)), ['just now', 'just now', '1 min ago', '59 min ago', '1 h ago', '23 h ago', '1 day ago', '2 days ago', '2026-11-25'])
+  assert.deepEqual([0, 59, 60, 3599, 3600, 86399, 86400, 172800, 7 * 86400].map((s) => ageText(now - s * 1000, now)), ['just now', 'just now', '1m ago', '59m ago', '1h ago', '23h ago', 'yesterday', '2 days ago', 'Nov 25'])
   assert.equal(ageText(now + 5000, now), 'just now', 'a mail time a little ahead of this clock')
   assert.equal(ageText(undefined, now), '')
 })
@@ -247,4 +247,32 @@ test('initials and avatar tones: letters and digits of the first and last word; 
   assert.equal(initials('Élodie Ünal'), 'ÉÜ')
   assert.equal(avatarTone('Ann Smith'), avatarTone('Ann Smith'))
   for (const n of ['a', 'Ann', 'Bob Lee', 'Zoë']) assert.ok(avatarTone(n) >= 0 && avatarTone(n) < AVATAR_TONES)
+})
+
+
+test('relative dates as the mock-up says them, the same words in the issue and the page banner', () => {
+  const now = new Date(2026, 11, 3, 12, 0).getTime()
+  const S = 1000
+  const cases = [[0, 'just now'], [5 * 60, '5m ago'], [2 * 3600, '2h ago'], [30 * 3600, 'yesterday'], [3 * 86400, '3 days ago']]
+  for (const [s, want] of cases) assert.equal(relTime(now - s * S, now), want)
+  assert.equal(relTime(new Date(2026, 10, 3, 9, 0).getTime(), now), 'Nov 3')
+  assert.equal(relTime(new Date(2025, 10, 3, 9, 0).getTime(), now), 'Nov 3, 2025')
+  assert.equal(relTime(0, now), '')
+  for (let s = 0; s < 400 * 86400; s += 3517) assert.equal(ageText(now - s * S, now), relTime(now - s * S, now), String(s))
+})
+
+test('the window look: the person\'s own comments and fields read You; Sprint when the issue has one', () => {
+  const raw = fixture('issue-ABC-1.json')
+  raw.sprint = 'Sprint 48'
+  const issue = compact(raw, ME, 'full')
+  assert.equal(issue.sprint, 'Sprint 48')
+  const now = issue.events.at(-1).at + 2 * 3600000
+  const d = issueDocument({ issue, raw, site: SITE, mark: Infinity, window: true, me: ME, now })
+  assert.match(d.head, /<span>Assignee <strong>You<\/strong><\/span><span>Reporter Ann Smith<\/span><span>Sprint Sprint 48<\/span><details>/)
+  assert.match(d.html, /<div data-part="comment-100"><span data-part="avatar-\d">Y<\/span><div><p class="meta"><strong>You<\/strong> · /)
+  assert.match(d.html, /<strong>Ann Smith<\/strong> · 2h ago<\/p>/)
+  // Nobody's id given: names as Jira has them.
+  const plain = issueDocument({ issue, raw, site: SITE, mark: Infinity, window: true, now })
+  assert.match(plain.head, /Assignee <strong>Oleg Example<\/strong>/)
+  assert.ok(!plain.html.includes('<strong>You</strong>'))
 })

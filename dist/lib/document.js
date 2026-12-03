@@ -47,6 +47,8 @@ const bytes = (s) => Buffer.byteLength(s, 'utf8')
  * @param {boolean} [o.window] the issue window's look: the head (key, title, one meta line with More details at its
  *   end) comes back apart as `head`, the body has small section labels and comments as flat rows with an initials
  *   avatar; ignored with `aside`
+ * @param {string} [o.me] the person's accountId (the window: their comments and fields read "You")
+ * @param {number} [o.now] the time the window's relative dates count from ("2h ago"; the window look only)
  * @param {number} [o.maxBytes] the html budget in UTF-8 bytes (default and maximum HTML_MAX_BYTES; the
  *   `jira` service passes a smaller one when another plugin embeds the issue in its own document)
  * @returns {{ html: string, head?: string, inlined: Set<string>, omittedComments: number, commentParts: string[] }}
@@ -81,7 +83,9 @@ function issueDocument(o) {
   // With a details column (o.aside) the facts live there and the body starts with the title alone.
   const win = Boolean(o.window) && !o.aside
   // The window draws its head apart (the mail banner goes between it and the body): see windowHead.
-  const head = win ? windowHead(issue, o.lane, issueDetails(issue, raw, o.lane, site)) : ''
+  const me = typeof o.me === 'string' && o.me ? o.me : ''
+  const now = Number.isFinite(o.now) ? o.now : Date.now()
+  const head = win ? windowHead(issue, o.lane, issueDetails(issue, raw, o.lane, site), me) : ''
   if (!win) parts.push(o.aside ? `<div class="card"><h1>${esc(issue.key)}: ${esc(issue.summary || '')}</h1></div>` : headerCard(issue, o.lane))
 
   // Description.
@@ -99,10 +103,10 @@ function issueDocument(o) {
   // Comments, oldest first; the new ones (others' since the mark) as the text marks them.
   const fresh = new Set(newEvents(issue, o.mark, o.lane === 'mentioned' ? 'any' : o.lane || 'any').map((e) => e.id))
   const commentParts = []
-  const comments = commentsOf(issue, raw).map((c) => {
+  const comments = commentsOf(issue, raw, me).map((c) => {
     commentParts.push(commentPart(c.id))
     const isNew = fresh.has(`c${c.id}`)
-    if (win) return commentRow(c, isNew, render(c.body))
+    if (win) return commentRow(c, isNew, render(c.body), now)
     const head = `<div class="card-header"><strong>${esc(c.by)}</strong> · ${esc(stamp(c.at))}${isNew ? ' · <span class="lozenge">new</span>' : ''}</div>`
     return `<div class="card${isNew ? ' new' : ''}"${partAttr(commentPart(c.id))}>${head}\n${render(c.body) || '<p><em>(empty comment)</em></p>'}</div>`
   })
@@ -210,12 +214,14 @@ function issueDetails(i, raw, lane, site) {
  * one meta line (status pill, priority, assignee, reporter) with More details folded at its end. No card around it.
  * Only kept markup: the hooks are `data-part` names (the kit keeps them on div, p and span), styled by the page.
  */
-function windowHead(i, lane, more) {
+function windowHead(i, lane, more, me = '') {
+  const you = (id, name) => (me && id === me ? 'You' : name)
   const meta = []
   if (i.status) meta.push(`<span class="status lozenge-${statusTone(i, lane)}">${esc(i.status)}</span>`)
   if (i.priority) meta.push(`<span>Priority <strong>${esc(i.priority)}</strong></span>`)
-  meta.push(i.assignee ? `<span>Assignee <strong>${esc(i.assignee)}</strong></span>` : '<span>Unassigned</span>')
-  if (i.reporter) meta.push(`<span>Reporter ${esc(i.reporter)}</span>`)
+  meta.push(i.assignee ? `<span>Assignee <strong>${esc(you(i.assigneeId, i.assignee))}</strong></span>` : '<span>Unassigned</span>')
+  if (i.reporter) meta.push(`<span>Reporter ${esc(you(i.reporterId, i.reporter))}</span>`)
+  if (i.sprint) meta.push(`<span>Sprint ${esc(i.sprint)}</span>`)
   meta.push(`<details><summary>More details</summary>${more}</details>`)
   return `<div data-part="${HEAD_PART}"><p data-part="issue-key">${esc(i.key)}</p><h1>${esc(i.summary || '')}</h1>\n<div data-part="issue-meta">${meta.join('')}</div></div>`
 }
@@ -236,10 +242,35 @@ function avatarTone(name) {
   return h % AVATAR_TONES
 }
 
-/** A comment as a flat row: initials avatar, who and when (and the NEW tag), the body. */
-function commentRow(c, isNew, body) {
-  const who = `<p class="meta"><strong>${esc(c.by)}</strong> · ${esc(stamp(c.at))}${isNew ? ' <span data-part="new-tag">new</span>' : ''}</p>`
-  const av = `<span data-part="avatar-${avatarTone(c.by)}">${esc(initials(c.by))}</span>`
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/**
+ * When, as the mock-up says it: "just now", "5m ago", "2h ago", "yesterday", "3 days ago", then a date ("Nov 3",
+ * with the year when it is not this year's). Local time, as stamp(). The page's banner age (panels/bannerlogic.js
+ * ageText) says the same; a test keeps them equal.
+ */
+function relTime(at, now) {
+  if (!Number.isFinite(at) || at <= 0) return ''
+  const s = Math.floor((now - at) / 1000)
+  if (s < 60) return 'just now'
+  const m = Math.floor(s / 60)
+  if (m < 60) return `${m}m ago`
+  const h = Math.floor(m / 60)
+  if (h < 24) return `${h}h ago`
+  const d = Math.floor(h / 24)
+  if (d === 1) return 'yesterday'
+  if (d < 7) return `${d} days ago`
+  const t = new Date(at)
+  const day = `${MONTHS[t.getMonth()]} ${t.getDate()}`
+  return t.getFullYear() === new Date(now).getFullYear() ? day : `${day}, ${t.getFullYear()}`
+}
+
+/** A comment as a flat row: initials avatar, who ("You" for the person's own) and when (and the NEW tag), the body. */
+function commentRow(c, isNew, body, now) {
+  const name = c.mine ? 'You' : c.by
+  const when = relTime(c.at, now)
+  const who = `<p class="meta"><strong>${esc(name)}</strong>${when ? ` · ${esc(when)}` : ''}${isNew ? ' <span data-part="new-tag">new</span>' : ''}</p>`
+  const av = `<span data-part="avatar-${avatarTone(c.by)}">${esc(initials(name))}</span>`
   return `<div${isNew ? ' class="new"' : ''}${partAttr(commentPart(c.id))}>${av}<div>${who}\n${body || '<p><em>(empty comment)</em></p>'}</div></div>`
 }
 
@@ -308,16 +339,16 @@ function seeTarget(issue, o) {
   return null
 }
 
-/** `{ id, by, at, body }` oldest first: ADF bodies from the raw issue, else the kept text. */
-function commentsOf(issue, raw) {
+/** `{ id, by, at, body, mine }` oldest first: ADF bodies from the raw issue, else the kept text. */
+function commentsOf(issue, raw, me = '') {
   const list = raw && raw.fields && raw.fields.comment && Array.isArray(raw.fields.comment.comments) ? raw.fields.comment.comments : null
   if (list) {
     return list
       .filter((c) => c && c.id != null)
-      .map((c) => ({ id: String(c.id), by: (c.author && c.author.displayName) || 'someone', at: parseTime(c.created), body: c.body }))
+      .map((c) => ({ id: String(c.id), by: (c.author && c.author.displayName) || 'someone', at: parseTime(c.created), body: c.body, mine: Boolean(me) && Boolean(c.author) && c.author.accountId === me }))
       .sort((x, y) => x.at - y.at)
   }
-  return (issue.events || []).filter((e) => e.kind === 'comment').map((e) => ({ id: e.id.slice(1), by: e.by, at: e.at, body: e.text }))
+  return (issue.events || []).filter((e) => e.kind === 'comment').map((e) => ({ id: e.id.slice(1), by: e.by, at: e.at, body: e.text, mine: e.mine === true }))
 }
 
 /**
@@ -338,4 +369,4 @@ function attachmentsHtml(attachments, assets, inlined, site) {
   return `<h2>Attachments (${attachments.length})</h2>\n<ul class="attachment-list">${items.join('')}</ul>`
 }
 
-module.exports = { initials, avatarTone, AVATAR_TONES, seeTarget, commentPart, HEAD_PART, MAIL_SLACK_MS, issueDetails, issueDocument, attachmentUrl, fmtSize, HTML_MAX_BYTES, statusTone, priorityTone }
+module.exports = { relTime, initials, avatarTone, AVATAR_TONES, seeTarget, commentPart, HEAD_PART, MAIL_SLACK_MS, issueDetails, issueDocument, attachmentUrl, fmtSize, HTML_MAX_BYTES, statusTone, priorityTone }

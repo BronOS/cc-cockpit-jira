@@ -983,7 +983,7 @@ function start(ctx, io = {}) {
       for (const f of r.failed) ctx.log.warn(`image ${f.id} of ${issue.key}: ${f.message}`)
       if (r.late) ctx.log.info(`${issue.key}: ${r.late} image(s) not downloaded in time, shown as links (cached for the next open)`)
     }
-    const doc = issueDocument({ issue, raw, site: cfg().site, mark, lane, assets: byAttachment, note, aside: Boolean(withAside), window: fold, ...(budget.maxHtmlBytes ? { maxBytes: budget.maxHtmlBytes } : {}) })
+    const doc = issueDocument({ issue, raw, site: cfg().site, mark, lane, assets: byAttachment, note, aside: Boolean(withAside), window: fold, ...(fold ? { me: S.cache && S.cache.me ? S.cache.me.accountId : '', now: now() } : {}), ...(budget.maxHtmlBytes ? { maxBytes: budget.maxHtmlBytes } : {}) })
     return { html: doc.html, head: doc.head, assets, aside: doc.aside, commentParts: doc.commentParts }
   }
 

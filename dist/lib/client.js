@@ -18,6 +18,22 @@ const { issueKey } = require('./util')
 
 const SEARCH_PAGE = 100
 const COMMENT_PAGE = 100
+const SPRINT_SCHEMA = 'com.pyxis.greenhopper.jira:gh-sprint'
+const SPRINT_RETRY_MS = 30 * 60 * 1000
+const FIELD_ID = /^customfield_\d{1,12}$/
+const CONTROLS = new RegExp('[\u0000-\u001f\u007f-\u009f]+', 'g')
+
+/**
+ * The sprint to name from the Sprint field's value (a list of `{ name, state }`): the active one, else the next
+ * future one, else the last; a plain line of at most 60 characters, or ''.
+ */
+function sprintName(value) {
+  const list = Array.isArray(value) ? value.filter((s) => s && typeof s.name === 'string' && s.name.trim()) : []
+  const s = list.find((x) => x.state === 'active') || list.find((x) => x.state === 'future') || list[list.length - 1]
+  if (!s) return ''
+  const one = s.name.replace(CONTROLS, ' ').replace(/\s+/g, ' ').trim()
+  return one.length > 60 ? `${one.slice(0, 59)}…` : one
+}
 const MAX_COMMENTS = 500
 const MAX_HISTORIES = 500
 // labels .. parent: only for the details column of the issue view (lib/document.js issueDetails).
@@ -157,11 +173,35 @@ function createClient(o) {
    *
    * @param {{ changelog?: boolean, lastComments?: number }} [o]
    */
+  // The site's Sprint field (a custom field with a different id on every site: Jira Software's
+  // `com.pyxis.greenhopper.jira:gh-sprint`), looked up once; none (Jira Work Management, or the lookup failed) means
+  // no Sprint on the issue window's meta line. A failed lookup is tried again after SPRINT_RETRY_MS.
+  let sprint = { id: undefined, at: 0 }
+  async function sprintField(signal) {
+    if (sprint.id !== undefined && (sprint.id || Date.now() - sprint.at < SPRINT_RETRY_MS)) return sprint.id
+    try {
+      const list = await get('/rest/api/3/field', null, 'fields', signal)
+      const f = Array.isArray(list) ? list.find((x) => x && x.schema && x.schema.custom === SPRINT_SCHEMA && typeof x.id === 'string' && FIELD_ID.test(x.id)) : null
+      sprint = { id: f ? f.id : null, at: Date.now() }
+    } catch (e) {
+      if (signal && signal.aborted) throw e
+      sprint = { id: null, at: Date.now() }
+    }
+    return sprint.id
+  }
+
   async function issue(key, signal, o = {}) {
     const path = `/rest/api/3/issue/${encodeURIComponent(key)}`
     const withChangelog = o.changelog !== false
-    const raw = await get(path, withChangelog ? { fields: ISSUE_FIELDS, expand: 'changelog' } : { fields: ISSUE_FIELDS }, `issue ${key}`, signal)
+    // The Sprint only for the full read (the issue window); the lean read (another plugin's summary) has no use for it.
+    const sf = o.lastComments ? null : await sprintField(signal)
+    const fields = sf ? `${ISSUE_FIELDS},${sf}` : ISSUE_FIELDS
+    const raw = await get(path, withChangelog ? { fields, expand: 'changelog' } : { fields }, `issue ${key}`, signal)
     if (!raw || !raw.fields) throw new JiraError(`issue ${key}: Jira sent no fields`, { kind: 'json' })
+    if (sf) {
+      const name = sprintName(raw.fields[sf])
+      if (name) raw.sprint = name
+    }
     if (o.lastComments) return lastComments(raw, path, key, Math.max(1, Math.floor(o.lastComments)), signal)
     const c = raw.fields.comment || {}
     const comments = Array.isArray(c.comments) ? [...c.comments] : []
@@ -330,4 +370,4 @@ function dedupe(list) {
   return out
 }
 
-module.exports = { createClient, ISSUE_FIELDS, HEADER_FIELDS }
+module.exports = { createClient, sprintName, ISSUE_FIELDS, HEADER_FIELDS }

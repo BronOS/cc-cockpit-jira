@@ -7,17 +7,24 @@
 const BANNER_PART = /^[a-z][a-z0-9-]{0,39}$/
 
 /** How long ago the mail came, for a person: "just now", "5 min ago", "3 h ago", "2 days ago", else the date. */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+// The same words as the issue's dates (lib/document.js relTime; a test keeps them equal): "2h ago", "yesterday",
+// "Nov 3".
 function ageText(at, now) {
-  if (typeof at !== 'number' || !Number.isFinite(at)) return ''
+  if (typeof at !== 'number' || !Number.isFinite(at) || at <= 0) return ''
   const s = Math.floor((now - at) / 1000)
   if (s < 60) return 'just now'
   const m = Math.floor(s / 60)
-  if (m < 60) return `${m} min ago`
+  if (m < 60) return `${m}m ago`
   const h = Math.floor(m / 60)
-  if (h < 24) return `${h} h ago`
+  if (h < 24) return `${h}h ago`
   const d = Math.floor(h / 24)
-  if (d < 7) return d === 1 ? '1 day ago' : `${d} days ago`
-  return new Date(at).toISOString().slice(0, 10)
+  if (d === 1) return 'yesterday'
+  if (d < 7) return `${d} days ago`
+  const t = new Date(at)
+  const day = `${MONTHS[t.getMonth()]} ${t.getDate()}`
+  return t.getFullYear() === new Date(now).getFullYear() ? day : `${day}, ${t.getFullYear()}`
 }
 
 /**
