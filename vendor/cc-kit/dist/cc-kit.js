@@ -370,7 +370,13 @@ var ccKit = (() => {
       switch (m.type) {
         case "cc-kit.init":
           if (!ACCESS.includes(m.access)) return;
-          call("init", { access: m.access, tab: typeof m.tab === "string" ? m.tab : "", features: features(panel) });
+          call("init", {
+            access: m.access,
+            tab: typeof m.tab === "string" ? m.tab : "",
+            // A write guest's own name (main's word, sent by the host): mountNotes' `person`, so its notes read "You".
+            person: m.access === "write" && typeof m.person === "string" && m.person.length <= 60 ? m.person : "",
+            features: features(panel)
+          });
           return;
         case "cc-kit.state":
           chunks = null;

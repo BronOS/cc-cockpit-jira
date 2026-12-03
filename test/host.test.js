@@ -674,3 +674,15 @@ test('overlay buttons: Mark unread shows "Marked unread" in the window, on the s
   assert.deepEqual(toasts().map((p) => [p.copy, p.message.text]), [['c-owner', 'Marked unread']])
   await h.stop()
 })
+
+
+test('a write guest\'s copy is told its own name (its notes read "You"); the owner\'s and a reader\'s are not', async () => {
+  const { ctx, h } = boot()
+  await h.pollNow('test')
+  const o = await openWindow(ctx, 'ABC-1', OWNER, WRITER, READER)
+  await until(() => kitView(o, 'c-write').phase === 'ready')
+  assert.equal(kitView(o, 'c-write').init.person, 'Bob')
+  assert.equal(kitView(o, 'c-owner').init.person, undefined)
+  assert.equal(kitView(o, 'c-read').init.person, undefined)
+  await h.stop()
+})

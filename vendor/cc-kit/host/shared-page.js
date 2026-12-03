@@ -45,6 +45,15 @@ const guestOpens = new WeakMap()
 /** How deep set()'s state is walked for the URLs a copy was sent. */
 const MAX_DEPTH = 64
 
+/** Longest guest name main gives (GUEST_NAME_MAX in the app). */
+const PERSON_MAX = 60
+/**
+ * A write guest's own name from main's `from` (never from the page), for the page's "You" on that guest's notes; ''
+ * for the owner (whose notes carry no person) and a read guest (who writes none).
+ */
+const personOf = (from) =>
+  from.access === 'write' && typeof from.person === 'string' && from.person !== '' && from.person.length <= PERSON_MAX ? from.person : ''
+
 /** main's `from` of a copy, checked; null when it is not one. */
 const viewerOf = (from) =>
   from && typeof from === 'object' && ACCESS.includes(from.access) && typeof from.copy === 'string' && from.copy !== '' && typeof from.view === 'string'
@@ -208,7 +217,10 @@ function makePage(handle, opts = {}) {
     tabRead.then(() => {
       if (disposed || copies.get(c.copy) !== c) return
       c.greeted = true
-      send(c, { type: 'cc-kit.init', access: c.from.access, tab: tabFor(c.from) })
+      const hello = { type: 'cc-kit.init', access: c.from.access, tab: tabFor(c.from) }
+      const person = personOf(c.from)
+      if (person) hello.person = person
+      send(c, hello)
       phaseTo(c)
     })
   }
