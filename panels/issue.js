@@ -180,6 +180,8 @@ function draw(s) {
         // The open drawer pushes the issue over (the page's CSS makes room beside it) instead of covering it.
         $('app').classList.toggle('drawer-open', open)
         if (open && tabs.selected() === 'reply') ccPanel.post({ type: 'replyOpen' })
+        // The host presses the header's Ask while the drawer is open.
+        ccPanel.post({ type: 'drawerOpen', open })
       },
     })
     mounted.push(tabs)

@@ -525,3 +525,26 @@ test('the banner points at the first comment the window shows when the one it wo
   assert.deepEqual(s.banner.target, { kind: 'comment', part: shown[0], isNew: false })
   await h.stop()
 })
+
+
+test('Ask is pressed while a writer\'s drawer is open (the page says so); a read guest\'s drawer presses nothing', async () => {
+  const { ctx, call, h } = boot()
+  await h.pollNow('test')
+  await call('openIssue', 'ABC-1')
+  const o = ctx.overlays[0]
+  o.connect(OWNER)
+  o.connect(READER)
+  await until(() => kitView(o, 'c-owner').phase === 'ready')
+  const ask = () => o.buttons.find((b) => b.id === 'ask')
+  assert.equal(ask().pressed, undefined)
+  o.send({ type: 'drawerOpen', open: true }, READER)
+  await new Promise((r) => setTimeout(r, 5))
+  assert.equal(ask().pressed, undefined, 'a read guest has no header buttons to press')
+  o.send({ type: 'drawerOpen', open: true }, OWNER)
+  await until(() => ask().pressed === true)
+  assert.equal(ask().label, '✦ Ask')
+  o.send({ type: 'drawerOpen', open: 'yes' }, OWNER)
+  o.send({ type: 'drawerOpen', open: false }, OWNER)
+  await until(() => ask().pressed === undefined)
+  await h.stop()
+})

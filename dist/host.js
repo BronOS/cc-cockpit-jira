@@ -513,11 +513,13 @@ function start(ctx, io = {}) {
    * pressed (this side shows; a press does nothing), beside the mail plugin's "✉ The mail" type button, which the
    * app draws as one two-part control (an app without `pressed` shows a plain button and ignores the key).
    */
-  function windowButtons(notes, key = '', fromMail = false) {
+  function windowButtons(notes, key = '', fromMail = false, askPressed = false) {
     const ask = notes > 0 ? `✦ Ask · ${notes} note${notes === 1 ? '' : 's'}` : '✦ Ask'
     return [
       ...(fromMail && key ? [{ id: 'show-issue', label: `◆ Issue ${key}`, slot: 'start', pressed: true }] : []),
-      { id: 'ask', label: ask },
+      // Pressed while the drawer is open, as the last screen that opened or closed it says (the buttons are one
+      // list for every view: exact with one screen, the last change wins with several).
+      { id: 'ask', label: ask, ...(askPressed ? { pressed: true } : {}) },
       // A core icon name: an older app shows it in today's order (it ignores `slot`).
       { id: 'open-jira', label: 'Open in Jira', icon: 'open-external', slot: 'icon' },
     ]
@@ -654,9 +656,8 @@ function start(ctx, io = {}) {
       const c = state && Array.isArray(state.notes) ? state.notes.length : 0
       if (c === shown) return
       shown = c
-      try {
-        win.handle.setButtons(windowButtons(c, win.key, Boolean(win.from)))
-      } catch {}
+      win.noteCount = c
+      setWindowButtons(win)
     }
     const off = notes.onChange(() => void count())
     if (typeof off === 'function') win.disposers.push(off)
@@ -727,6 +728,12 @@ function start(ctx, io = {}) {
   }
 
   /** A copy connected: an owner's marks the issue seen; an owner's or a write guest's gets the Reply form. */
+  function setWindowButtons(win) {
+    try {
+      win.handle.setButtons(windowButtons(win.noteCount || 0, win.key, Boolean(win.from), win.askPressed === true))
+    } catch {}
+  }
+
   function onCopy(win, from) {
     if (!from || typeof from.copy !== 'string') return
     if (isOwner(from) && win.issue) void seenOnOpen(win)
@@ -755,6 +762,13 @@ function start(ctx, io = {}) {
         if (!form.loaded && !form.loading) form.loading = loadForm(form, null)
         else win.page.post(from.copy, replyMessage(form, false))
         return
+      }
+      case 'drawerOpen': {
+        // The page's drawer opened or closed (a person's click or the header's Ask): Ask pressed while it is open.
+        // Only a view that may write has the header's buttons; a read guest's toggle presses nothing.
+        if (!writer(from) || typeof m.open !== 'boolean' || win.askPressed === m.open) return
+        win.askPressed = m.open
+        return setWindowButtons(win)
       }
       case 'edit':
         return editForm(win, m, from)

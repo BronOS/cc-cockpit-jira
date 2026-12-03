@@ -182,10 +182,12 @@ test('the open drawer pushes the issue column (a class the page CSS makes room w
   assert.equal(app.classList.contains('drawer-open'), false)
   p.kit.drawer({ toggle: true })
   assert.equal(app.classList.contains('drawer-open'), true)
+  assert.equal(p.posts.filter((m) => m.type === 'drawerOpen').at(-1).open, true, 'the host presses Ask')
   p.kit.state(STATE) // a redraw keeps it open, and the room for it
   assert.equal(app.classList.contains('drawer-open'), true)
   p.kit.drawer({ toggle: true })
   assert.equal(app.classList.contains('drawer-open'), false)
+  assert.equal(p.posts.filter((m) => m.type === 'drawerOpen').at(-1).open, false)
 })
 
 test('Reply as the mock-up: "Comment on KEY", the field, Status (the issue\'s own first), the button at the foot', () => {

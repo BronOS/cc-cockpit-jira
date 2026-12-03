@@ -138,7 +138,8 @@ errors (auth, network) as a notice.
   issue is read: `notes: { key: 'jira:<KEY>' }` (core keeps the notes, D14 keeps Ask sessions), type
   `inbox-item { source: 'bronos.jira', id }`, title "◆ Jira" (the source; the page names the issue), header buttons: from a mail first `show-issue` "◆ Issue KEY"
   (`slot: 'start'`, `pressed: true`, a press does nothing: the issue half of the issue / mail switch, beside Gmail's
-  "The mail"), then `ask` "✦ Ask" (no slot; "✦ Ask · N notes" from
+  "The mail"), then `ask` "✦ Ask" (`pressed` while the drawer is open: the page posts `drawerOpen` from the kit's onOpenChange and the
+  last writer view's report wins, exact for one screen; no slot; "✦ Ask · N notes" from
   `ctx.notes(key)`'s count, kept by `onChange` and `setButtons`) and `open-jira` (core icon `open-external`,
   `slot: 'icon'`; an older app ignores `slot`). Its own item buttons (Mark read / unread, `overlayButtons`) are icons
   too (core `check`, `icons/mark-unread.svg` as Gmail's); Mark read answers `{ close: true }` after it worked unless
