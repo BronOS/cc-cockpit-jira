@@ -31,6 +31,7 @@ var ccKit = (() => {
     MAIL_CLASSES: () => MAIL_CLASSES,
     MAX_FRAME_DOC: () => MAX_FRAME_DOC,
     MAX_FRAME_HEIGHT: () => MAX_FRAME_HEIGHT,
+    MAX_HEIGHTS_PER_LOAD: () => MAX_HEIGHTS_PER_LOAD,
     ORIGINAL_CSP: () => ORIGINAL_CSP,
     QUOTE_MAX: () => QUOTE_MAX,
     TAG_CLASSES: () => TAG_CLASSES,
@@ -7148,7 +7149,10 @@ var ccKit = (() => {
   var MAX_FRAME_HEIGHT = 2e4;
   function frameScriptUrl(raw) {
     if (typeof raw !== "string" || raw.length > 2048) return "";
-    if (!/^[a-z][a-z0-9+.-]*:\/\/[^\s;,'"<>\\]+$/i.test(raw)) return "";
+    if (!/^[a-z][a-z0-9+.-]*:\/\/[^\s;,'"<>\\*]+$/i.test(raw)) return "";
+    const rest = raw.slice(raw.indexOf("://") + 3);
+    const slash = rest.indexOf("/");
+    if (slash <= 0 || rest.endsWith("/")) return "";
     const scheme = raw.slice(0, raw.indexOf(":")).toLowerCase();
     if (["javascript", "data", "blob", "about", "filesystem"].includes(scheme)) return "";
     return raw.includes("?") || raw.includes("#") ? "" : raw;
@@ -7327,6 +7331,13 @@ var ccKit = (() => {
   var MAX_CSS = 512 * 1024;
   var MAX_LINKS = 200;
   var MAX_LINK_TEXT = 80;
+  var ESTIMATE_BLOCKS = /* @__PURE__ */ new Set(["p", "div", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "br", "blockquote"]);
+  var ESTIMATE_MIN_PX = 160;
+  var ESTIMATE_BASE_PX = 64;
+  var ESTIMATE_LINE_PX = 24;
+  var ESTIMATE_BLOCK_PX = 28;
+  var ESTIMATE_CHARS_PER_LINE = 80;
+  var ESTIMATE_PICTURE_PX = 160;
   var MAX_FRAME_DOC = 16 * 1024 * 1024;
   var escText = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   var escAttr = (s) => escText(s).replace(/"/g, "&quot;");
@@ -7343,6 +7354,9 @@ var ccKit = (() => {
     let cssChars = 0;
     const links = /* @__PURE__ */ new Map();
     const assets = /* @__PURE__ */ new Set();
+    let chars = 0;
+    let blocks = 0;
+    let pictures = 0;
     let nodes = 0;
     let over = false;
     const attrsOf2 = (node) => {
@@ -7362,7 +7376,9 @@ var ccKit = (() => {
           return s;
         }
         if (c.nodeType === 3) {
-          s += escText(String(c.nodeValue || ""));
+          const t = String(c.nodeValue || "");
+          chars += t.replace(/\s+/g, " ").length;
+          s += escText(t);
           continue;
         }
         if (c.nodeType !== 1) continue;
@@ -7384,6 +7400,7 @@ var ccKit = (() => {
           s += write(c, depth + 1);
           continue;
         }
+        if (ESTIMATE_BLOCKS.has(tag)) blocks++;
         s += `<${tag}${attrsHtml(tag, c, attrsOf2(c))}>`;
         if (VOID.has(tag)) continue;
         s += write(c, depth + 1);
@@ -7399,6 +7416,8 @@ var ccKit = (() => {
         out.push([name, value]);
       }
       if (tag === "img") {
+        const declared = Number.parseInt(a.get("height") || "", 10);
+        pictures += Number.isFinite(declared) && declared > 0 ? Math.min(declared, 2e3) : ESTIMATE_PICTURE_PX;
         const id = assetRef(a.get("src"), a.get("data-asset"));
         if (id) {
           assets.add(id);
@@ -7428,7 +7447,9 @@ var ccKit = (() => {
     const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escAttr(measured ? `${ORIGINAL_CSP}; script-src ${measured}` : ORIGINAL_CSP)}"><meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light"><style>${BASE_CSS}</style>${css.map((t) => `<style>${t}</style>`).join("")}</head><body>${body}` + // The measuring script last, after the caller's markup (it runs once the body is parsed).
     (measured ? `<script src="${escAttr(measured)}"><\/script>` : "") + "</body></html>";
     if (html.length > MAX_FRAME_DOC) return null;
-    return { html, links: [...links].map(([href, text2]) => ({ href, text: text2 })), assets, measured: !!measured };
+    const lines = Math.ceil(chars / ESTIMATE_CHARS_PER_LINE);
+    const estimate = Math.max(ESTIMATE_MIN_PX, Math.round(ESTIMATE_BASE_PX + lines * ESTIMATE_LINE_PX + blocks * ESTIMATE_BLOCK_PX + pictures));
+    return { html, links: [...links].map(([href, text2]) => ({ href, text: text2 })), assets, measured: !!measured, estimate };
   }
 
   // src/original-frame.mjs
@@ -7443,6 +7464,7 @@ var ccKit = (() => {
     }
   };
   var MIN_FRAME_HEIGHT = 24;
+  var MAX_HEIGHTS_PER_LOAD = 120;
   function mountOriginal(container, opts = {}) {
     const { doc } = env(opts);
     const parsed = (opts.parse || defaultParse2)(typeof opts.html === "string" ? opts.html : "");
@@ -7466,14 +7488,17 @@ var ccKit = (() => {
       referrerpolicy: "no-referrer"
     });
     frame.setAttribute("srcdoc", built.html);
+    frame.style.height = `min(70vh, ${built.estimate}px)`;
     const el = h(doc, "div", { class: "cc-kit-original" }, frame);
     container.appendChild(el);
     const view = doc.defaultView || null;
     let pending = null;
     let queued = false;
+    let applied = 0;
     const apply = () => {
       queued = false;
-      if (pending === null) return;
+      if (pending === null || applied >= MAX_HEIGHTS_PER_LOAD) return;
+      applied++;
       frame.style.height = `${pending}px`;
       pending = null;
     };
@@ -7491,6 +7516,10 @@ var ccKit = (() => {
     };
     const listening = built.measured && view && typeof view.addEventListener === "function";
     if (listening) view.addEventListener("message", onMessage);
+    const onLoad = () => {
+      applied = 0;
+    };
+    if (listening && typeof frame.addEventListener === "function") frame.addEventListener("load", onLoad);
     return {
       el,
       ok: true,
@@ -7505,7 +7534,10 @@ var ccKit = (() => {
         frame.setAttribute("srcdoc", built.html);
       },
       destroy() {
-        if (listening) view.removeEventListener("message", onMessage);
+        if (listening) {
+          view.removeEventListener("message", onMessage);
+          if (typeof frame.removeEventListener === "function") frame.removeEventListener("load", onLoad);
+        }
         if (el.parentNode) el.parentNode.removeChild(el);
       }
     };

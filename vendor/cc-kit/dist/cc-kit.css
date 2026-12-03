@@ -300,7 +300,8 @@ button.cc-kit-note-q:focus-visible { outline: 2px solid var(--cc-accent); outlin
 /* ---- Original frame ---- */
 /* The paper: the sender's design across the column, rounded, no border. A measured frame takes its document's height
    from the frame's own report (original-frame.mjs), so only the window scrolls; until then (or when a page did not
-   vendor the measuring script), the fixed height. */
+   vendor the measuring script) mountOriginal sets about the document's own height, at most 70vh; 70vh is only the
+   height of a frame made some other way. */
 .cc-kit-original-frame { display: block; width: 100%; height: 70vh; border: 0; border-radius: 8px; background: #fff; color-scheme: light; }
 
 /* ---- Discuss button, error state ---- */
