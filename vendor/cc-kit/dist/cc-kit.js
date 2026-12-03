@@ -6589,7 +6589,9 @@ var ccKit = (() => {
     build(markdownTree(typeof text2 === "string" ? text2 : "").children, frag);
     return frag;
   }
-  var PHASES = { starting: "Starting…", thinking: "Thinking…", ready: "Ready" };
+  var PHASES = { starting: "Starting…", thinking: "Thinking…", ready: "" };
+  var WORD = /^[a-z][a-z -]{0,29}$/;
+  var short2 = (text2, n) => text2.length > n ? `${text2.slice(0, n - 1)}…` : text2;
   var ASK_QUOTE_MAX = 1e4;
   var ASK_PUSHES = ["history", "state", "delta", "tool", "answer", "end"];
   function attempt(fn) {
@@ -6604,6 +6606,7 @@ var ccKit = (() => {
     const api = panel && panel.ask;
     if (!api) return { el: null, destroy() {
     }, setQuote() {
+    }, setNoteCount() {
     }, focus() {
     } };
     const offs = [];
@@ -6619,22 +6622,39 @@ var ccKit = (() => {
       listen(b, "click", onClick, offs);
       return b;
     };
-    const about = h(doc, "p", { class: "cc-kit-ask-about" }, typeof opts.about === "string" ? opts.about : "");
-    show(about, typeof opts.about === "string" && opts.about !== "");
+    const word = typeof opts.word === "string" && WORD.test(opts.word) ? opts.word : "document";
+    const empty = h(
+      doc,
+      "p",
+      { class: "cc-kit-ask-empty" },
+      `Ask about this ${word}. Claude reads the whole ${word}; nothing is sent anywhere.`,
+      doc.createElement("br"),
+      doc.createElement("br"),
+      "Select text in it and pick ",
+      h(doc, "b", {}, "Ask about this"),
+      " to ask about a part."
+    );
     const log = h(doc, "div", { class: "cc-kit-ask-log", role: "log", "aria-live": "polite" });
     const status = h(doc, "p", { class: "cc-kit-ask-status" });
     const model = h(doc, "select", { "aria-label": "Model" });
     const effort = h(doc, "select", { "aria-label": "Effort" });
-    const picks = h(doc, "div", { class: "cc-kit-row cc-kit-ask-picks", hidden: true }, model, effort);
-    const quoteText = h(doc, "span", { class: "cc-kit-quote" });
-    const quoteBox = h(doc, "div", { class: "cc-kit-ask-quote", hidden: true }, h(doc, "span", {}, "About this: "), quoteText);
-    const input = h(doc, "textarea", { class: "cc-kit-input", rows: "2", "aria-label": "Ask", placeholder: "Ask about this…" });
+    const picks = h(doc, "span", { class: "cc-kit-ask-picks", hidden: true }, model, effort);
+    const quoteText = h(doc, "span", { class: "cc-kit-ask-quote-text" });
+    const quoteBox = h(doc, "div", { class: "cc-kit-ask-quote", hidden: true }, quoteText);
+    const context = h(doc, "p", { class: "cc-kit-ask-context" });
+    const input = h(doc, "textarea", { class: "cc-kit-input", rows: "3", "aria-label": "Ask", placeholder: "Ask about it…" });
     const error2 = h(doc, "p", { class: "cc-kit-error-line", role: "alert", hidden: true });
+    let noteCount = 0;
+    const syncContext = () => {
+      const notesToo = opts.notesInAsk === true && noteCount > 0;
+      setText(context, `Claude gets: the whole ${word}${quote ? " with this part marked" : ""}${notesToo ? " and your notes" : ""}`);
+      input.setAttribute("placeholder", quote ? "Ask about the marked part…" : "Ask about it…");
+    };
     const submit = () => {
       const question = input.value.trim();
       if (!question || busy()) return;
       const q = quote ? { question, quote } : { question };
-      open = { question, ...quote ? { quote } : {}, answer: "", tools: [] };
+      open = { question, ...quote ? { quote } : {}, ...model.value ? { model: model.value } : {}, answer: "", tools: [] };
       input.value = "";
       setQuote(null);
       show(error2, false);
@@ -6649,10 +6669,9 @@ var ccKit = (() => {
       });
     };
     const askButton = button("Ask", submit, { class: "cc-kit-primary" });
-    const syncBusy = () => {
-      askButton.disabled = busy();
-    };
-    quoteBox.appendChild(button("✕", () => setQuote(null), { "aria-label": "Ask about the whole document", title: "Ask about the whole document" }));
+    quoteBox.appendChild(
+      button("✕", () => setQuote(null), { class: "cc-kit-ask-quote-x", "aria-label": `Ask about the whole ${word} instead`, title: `Ask about the whole ${word} instead` })
+    );
     listen(
       input,
       "keydown",
@@ -6664,52 +6683,79 @@ var ccKit = (() => {
       },
       offs
     );
-    const close = button("Close chat", () => attempt(() => api.close()).catch(() => {
-    }));
-    const cont = button("Continue in a tab", () => {
-      attempt(() => api.continue()).then(() => {
-        hasSession = false;
-        syncContinue();
-      }, (err) => {
-        setText(error2, errorText(err, "Not continued."));
+    const end = button(
+      "End chat",
+      () => attempt(() => api.close()).catch((err) => {
+        setText(error2, errorText(err, "Not ended."));
         show(error2, true);
-      });
-    });
+      }),
+      { class: "cc-kit-ghost" }
+    );
+    const cont = button(
+      "Continue in a tab",
+      () => {
+        attempt(() => api.continue()).then(
+          () => {
+            hasSession = false;
+            syncContinue();
+          },
+          (err) => {
+            setText(error2, errorText(err, "Not continued."));
+            show(error2, true);
+          }
+        );
+      },
+      { class: "cc-kit-ghost", title: "Continue this chat in a Claude tab" }
+    );
     const syncContinue = () => show(cont, opts.canContinue === true && hasSession);
+    const syncBusy = () => {
+      askButton.disabled = busy();
+      show(end, running);
+    };
     syncContinue();
     const el = h(
       doc,
       "section",
       { class: "cc-kit-ask", "aria-label": "Ask" },
-      about,
-      log,
-      status,
-      error2,
-      quoteBox,
-      h(doc, "div", { class: "cc-kit-ask-form" }, input, askButton),
-      h(doc, "div", { class: "cc-kit-row cc-kit-ask-foot" }, picks, close, cont)
+      h(doc, "div", { class: "cc-kit-ask-body" }, empty, log, status, error2),
+      h(
+        doc,
+        "div",
+        { class: "cc-kit-ask-foot" },
+        quoteBox,
+        context,
+        input,
+        h(doc, "div", { class: "cc-kit-ask-row" }, picks, h(doc, "span", { class: "cc-kit-ask-actions" }, end, cont, askButton))
+      )
     );
     const turnEl = (t, live) => {
       const box = h(doc, "div", { class: live ? "cc-kit-turn cc-kit-turn-live" : "cc-kit-turn" });
-      if (t.question) box.appendChild(h(doc, "p", { class: "cc-kit-turn-q" }, t.question));
-      if (t.quote) box.appendChild(h(doc, "blockquote", { class: "cc-kit-quote" }, t.quote));
-      for (const tool of t.tools || []) box.appendChild(h(doc, "p", { class: "cc-kit-turn-tool" }, tool));
+      if (t.question || t.quote) {
+        const me = h(doc, "div", { class: "cc-kit-msg cc-kit-msg-me" });
+        if (t.quote) me.appendChild(h(doc, "div", { class: "cc-kit-msg-q" }, short2(t.quote, 160)));
+        if (t.question) me.appendChild(h(doc, "div", { class: "cc-kit-turn-q" }, t.question));
+        box.appendChild(me);
+      }
+      const ai = h(doc, "div", { class: "cc-kit-msg cc-kit-msg-ai" }, h(doc, "div", { class: "cc-kit-msg-lbl" }, t.model ? `Claude · ${t.model}` : "Claude"));
+      for (const tool of t.tools || []) ai.appendChild(h(doc, "p", { class: "cc-kit-turn-tool" }, tool));
       const answer = h(doc, "div", { class: "cc-kit-turn-a" });
       answer.appendChild(renderMarkdown(t.answer || "", doc));
-      box.appendChild(answer);
-      if (t.error) box.appendChild(h(doc, "p", { class: "cc-kit-error-line", role: "alert" }, `⚠ ${t.error}`));
+      ai.appendChild(answer);
+      if (t.error) ai.appendChild(h(doc, "p", { class: "cc-kit-error-line", role: "alert" }, `⚠ ${t.error}`));
+      box.appendChild(ai);
       return box;
     };
     const draw = () => {
       clear(log);
       for (const t of turns) log.appendChild(turnEl(t, false));
       if (open) log.appendChild(turnEl(open, true));
+      show(empty, turns.length === 0 && open === null);
       log.scrollTop = log.scrollHeight;
       syncBusy();
     };
     const fillSelect = (select, values, picked, label) => {
       clear(select);
-      select.appendChild(h(doc, "option", { value: "" }, `${label}: default`));
+      select.appendChild(h(doc, "option", { value: "" }, label));
       for (const v of values) select.appendChild(h(doc, "option", { value: v }, v));
       select.value = typeof picked === "string" && values.includes(picked) ? picked : "";
     };
@@ -6798,14 +6844,21 @@ var ccKit = (() => {
     function setQuote(text2) {
       quote = typeof text2 === "string" && text2.trim() ? text2 : null;
       if (quote && quote.length > ASK_QUOTE_MAX) quote = `${quote.slice(0, ASK_QUOTE_MAX - 1)}…`;
-      setText(quoteText, quote ? `«${quote.length > 200 ? `${quote.slice(0, 199)}…` : quote}»` : "");
+      setText(quoteText, quote ? `“${short2(quote, 160)}”` : "");
       show(quoteBox, !!quote);
+      syncContext();
     }
     container.appendChild(el);
+    syncContext();
     draw();
     return {
       el,
       setQuote,
+      /** The notes' count (mountNotes' onCount): with `notesInAsk`, the context line adds "and your notes". */
+      setNoteCount(n) {
+        noteCount = typeof n === "number" && n > 0 ? n : 0;
+        syncContext();
+      },
       focus() {
         if (typeof input.focus === "function") input.focus();
       },

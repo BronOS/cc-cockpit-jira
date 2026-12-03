@@ -183,25 +183,47 @@
 .cc-kit-global-open { background: none; border: 1px dashed var(--cc-border-strong); color: var(--cc-fg-muted); padding: 4px 8px; border-radius: var(--cc-radius-s, 4px); cursor: pointer; }
 .cc-kit-global-text { white-space: pre-wrap; }
 
-/* ---- Ask ---- */
-.cc-kit-ask { display: flex; flex-direction: column; min-height: 0; height: 100%; gap: 6px; }
+/* ---- Ask: the transcript fills the tab, the input sits at its foot ---- */
+.cc-kit-ask { display: flex; flex-direction: column; min-height: 0; height: 100%; }
 .cc-kit-ask [hidden] { display: none; }
-.cc-kit-ask-about { margin: 0; color: var(--cc-fg-muted); font-size: 12px; }
-.cc-kit-ask-log { flex: 1; min-height: 0; overflow-y: auto; }
-.cc-kit-turn { padding: 6px 0; border-bottom: 1px solid var(--cc-border); }
-.cc-kit-turn-q { margin: 0 0 4px; font-weight: 600; white-space: pre-wrap; }
-.cc-kit-turn-q::before { content: "› "; color: var(--cc-fg-subtle); }
+.cc-kit-ask-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px; }
+.cc-kit-ask-foot { flex: none; padding: 10px 14px; border-top: 1px solid var(--cc-border); }
+.cc-kit-ask-empty { margin: 0; padding: 12px 0; color: var(--cc-fg-subtle); font-size: 12px; }
+.cc-kit-ask-empty b { color: var(--cc-fg-muted); }
+.cc-kit-msg { margin-bottom: 12px; overflow-wrap: anywhere; }
+/* A hairline too: in a light theme surface-2 is close to the drawer's own colour, and the bubble needs a shape. */
+.cc-kit-msg-me { padding: 8px 10px; border: 1px solid var(--cc-border); border-radius: 8px; background: var(--cc-surface-2); }
+.cc-kit-msg-q { margin-bottom: 6px; padding-left: 8px; border-left: 2px solid var(--cc-accent); color: var(--cc-fg-muted); font-size: 12px; }
+.cc-kit-msg-lbl { margin-bottom: 2px; color: var(--cc-fg-subtle); font-size: 11px; }
+.cc-kit-turn-q { white-space: pre-wrap; }
 .cc-kit-turn-tool { margin: 2px 0; color: var(--cc-fg-subtle); font-size: 12px; }
 .cc-kit-turn-tool::before { content: "⚙ "; }
-.cc-kit-turn-a pre { overflow-x: auto; padding: 6px 8px; background: var(--cc-surface-1); border-radius: 4px; }
+.cc-kit-turn-a > :first-child { margin-top: 0; }
+.cc-kit-turn-a > :last-child { margin-bottom: 0; }
+.cc-kit-turn-a pre { overflow-x: auto; padding: 6px 8px; background: var(--cc-surface-2); border-radius: 4px; }
 .cc-kit-turn-a code { font-family: var(--cc-font-mono, ui-monospace, monospace); font-size: 12.5px; }
 .cc-kit-md-url { color: var(--cc-fg-muted); font-size: 12px; overflow-wrap: anywhere; }
 .cc-kit-turn-live .cc-kit-turn-a::after { content: "▍"; color: var(--cc-fg-subtle); }
-.cc-kit-ask-status { margin: 0; color: var(--cc-fg-muted); font-size: 12px; min-height: 1em; }
-.cc-kit-ask-quote { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--cc-fg-muted); }
-.cc-kit-ask-form { display: flex; gap: 6px; align-items: flex-end; }
-.cc-kit-ask-foot { justify-content: flex-end; font-size: 12px; }
-.cc-kit-ask-picks { margin-right: auto; }
+.cc-kit-ask-status { margin: 0; color: var(--cc-fg-muted); font-size: 12px; }
+.cc-kit-ask-status:empty { display: none; }
+.cc-kit-ask-quote { display: flex; gap: 6px; align-items: flex-start; margin-bottom: 8px; padding: 6px 8px; border-left: 2px solid var(--cc-accent); border-radius: 0 6px 6px 0; background: var(--cc-surface-2); color: var(--cc-fg-muted); font-size: 12px; }
+.cc-kit-ask-quote-text { flex: 1; max-height: 54px; overflow: hidden; overflow-wrap: anywhere; }
+.cc-kit-ask-quote-x { flex: none; padding: 0 2px; border: none; background: none; color: var(--cc-fg-subtle); font: inherit; cursor: pointer; }
+.cc-kit-ask-quote-x:hover { color: var(--cc-fg); }
+.cc-kit-ask-context { margin: 0 0 6px; color: var(--cc-fg-subtle); font-size: 11px; }
+.cc-kit-ask-foot .cc-kit-input { display: block; padding: 8px; border-color: var(--cc-border-strong); border-radius: 6px; resize: none; }
+.cc-kit-ask-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.cc-kit-ask-picks { display: inline-flex; gap: 6px; min-width: 0; }
+.cc-kit-ask-picks select { max-width: 110px; }
+/* The buttons stay together at the right; when End chat shows beside two picks, they take a line of their own. */
+.cc-kit-ask-actions { display: inline-flex; gap: 6px; align-items: center; margin-left: auto; }
+.cc-kit-ask-actions .cc-kit-ghost { padding-left: 8px; padding-right: 8px; }
+.cc-kit-ghost { border-color: transparent; background: transparent; color: var(--cc-fg-muted); }
+.cc-kit-ghost:hover { background: var(--cc-surface-2); color: var(--cc-fg); }
+/* A tab whose panel holds the Ask gives it the whole height and no padding of its own: the Ask's body scrolls, its foot
+   stays at the bottom with its rule from edge to edge. */
+.cc-kit-tabbody:has(> [role="tabpanel"]:not([hidden]) > .cc-kit-ask) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.cc-kit-tabbody > [role="tabpanel"]:not([hidden]):has(> .cc-kit-ask) { flex: 1; min-height: 0; }
 
 /* ---- Side tabs (under 700 px: a bottom bar; a chosen tab opens full height with "← Back") ---- */
 .cc-kit-tabs { display: flex; flex-direction: column; min-height: 0; height: 100%; }
@@ -222,7 +244,9 @@
 /* ---- Drawer (side tabs with drawer: true): over the right edge, the document under it never reflows ---- */
 .cc-kit-tabs.cc-kit-drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 6; width: 380px; max-width: 100vw; box-sizing: border-box; background: var(--cc-surface-1, var(--cc-bg)); border-left: 1px solid var(--cc-border); box-shadow: -4px 0 16px var(--cc-shadow); }
 .cc-kit-tabs.cc-kit-drawer[hidden] { display: none; }
-.cc-kit-drawer .cc-kit-tabbar { align-items: center; padding-right: 4px; }
+.cc-kit-drawer .cc-kit-tabbar { flex: none; align-items: center; gap: 2px; padding: 8px 10px 0; }
+.cc-kit-drawer .cc-kit-tab { height: 30px; padding: 0 10px; border-bottom: none; border-radius: 6px 6px 0 0; }
+.cc-kit-drawer .cc-kit-tab.cc-kit-tab-on { font-weight: inherit; box-shadow: inset 0 -2px 0 var(--cc-accent); }
 .cc-kit-grow { flex: 1; }
 .cc-kit-drawer-close { background: none; border: none; color: var(--cc-fg-muted); padding: 4px 8px; cursor: pointer; }
 .cc-kit-drawer-close:hover { color: var(--cc-fg); }
